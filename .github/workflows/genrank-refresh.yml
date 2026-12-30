@@ -1,0 +1,34 @@
+name: Refresh measured GenRank data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 0 * * 1-6'
+permissions:
+  contents: write
+concurrency:
+  group: genrank-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate and collect completed national questions
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+          LIGHTMAP_MAX_CALLS: '24'
+        run: npm run refresh
+      - run: npm test
+      - run: npm run build
+      - name: Commit validated archive only
+        run: |
+          git diff --quiet -- data/archive.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/archive.json
+          git commit -m "data: refresh GenRank completed measurement weeks"
+          git push

@@ -1,0 +1,111 @@
+(()=>{
+ const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const money=x=>Math.round(x*10)/10, today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ let data=BOOT.data, status=BOOT.status, region=BOOT.region||'서울', mode='silhouette', selected=BOOT.selected||null, plans=[], saved=[], weatherSeq=0;
+ try{saved=JSON.parse(localStorage.getItem('lightmap-shots-v1')||'[]');if(!Array.isArray(saved))saved=[];saved=saved.filter(x=>CATALOG.some(s=>s.id===x.id)&&MODES[x.mode]&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)&&Number.isInteger(x.start)&&Number.isInteger(x.end)).slice(0,24)}catch{saved=[]}
+ const num=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
+ $('date').value=today;$('city').value=region;
+ const href=(path)=>location.protocol==='file:'?'#detailSection':'/' + path;
+ const site=id=>CATALOG.find(s=>s.id===id), evid=id=>data.sites.find(s=>s.id===id)||{evidence:[],claims:[],weekly:[]};
+ const currentSites=()=>CATALOG.filter(s=>region==='전체'||s.city===region);
+ const observed=s=>evid(s.id).evidence.length>0;
+ const firstSource=s=>evid(s.id).evidence[0];
+ const statusText={loading:'GenRank 서버 연결 확인 중…',live:'GenRank API 직접 수집 완료',cached:'GenRank API 서버 캐시',partial:'GenRank API 일부 수집',not_configured:'API 키 미설정 · 공개 페이지 참조 또는 보존본 표시',upstream_error:'API 갱신 실패 · 마지막 확인 자료',storage_error:'서버 저장 오류 · 마지막 확인 자료',preview:'오프라인 검토 · 공개 페이지 참조값',pinned:'API 보존본 · 현재 서버 확인 전'};
+ const renderStatus=()=>{const api=data.source==='genrank_api_v2';$('status').className='status '+(['not_configured','upstream_error','storage_error','partial','preview'].includes(status)?'bad':'');$('status').textContent=(statusText[status]||status)+' · '+(api?'API 측정 '+data.latest+' · '+data.historyWeeks+'주 / 질문-주 '+data.records+'건':'GenRank 공개 정보 2026-12-13~27 · API 직접 수집 미확인');$('dataStatus').textContent=$('status').textContent;};
+ const sourceLabel=e=>e? (e.kind==='public_reference'?'공개 페이지 ':'실제 해당 주 응답 ')+e.mentions+'/'+e.trials+' · '+e.week:'해당 자료 관측 미확인';
+ const links=e=>e?'<a class="source-link" target="_blank" rel="noopener" href="'+esc(e.url)+'">GenRank.com 원문 ↗</a>':'';
+ function makeModes(){$('modes').innerHTML=Object.entries(MODES).map(([k,m])=>'<button type="button" data-mode="'+k+'" class="mode" aria-pressed="'+(mode===k)+'"><span class="mode-icon" aria-hidden="true">'+({front:'☀',side:'◐',silhouette:'◒',blue:'☾'}[k])+'</span>'+esc(m.label)+'</button>').join('')}
+ function readInputs(){
+  const date=$('date').value,start=num($('start').value),end=num($('end').value);if(!date||!Number.isFinite(start)||!Number.isFinite(end)||end-start<5){$('fieldError').textContent='날짜와 시작·종료 시간을 확인하세요. 최소 5분 이상 설정해야 합니다.';return null}
+  $('fieldError').textContent='';region=$('city').value;return {date,start,end};
+ }
+ function update({scroll=false,keep=false}={}){
+  const input=readInputs();if(!input)return;
+  plans=currentSites().map(s=>plan(s,input.date,mode,input.start,input.end)).sort((a,b)=>Number(!!b.best&&observed(site(b.id)))-Number(!!a.best&&observed(site(a.id)))||Number(!!b.best)-Number(!!a.best)||(b.best?.best.score||0)-(a.best?.best.score||0));
+  const shown=plans.filter(p=>observed(site(p.id))),eligible=shown.filter(p=>p.best);
+  $('resultTitle').textContent=region+' · '+MODES[mode].label;
+  $('resultSub').textContent=input.date+' '+fmt(input.start)+'–'+fmt(input.end)+' · '+eligible.length+'곳 / 관측 후보 '+shown.length+'곳에서 빛 조건 일치';
+  $('results').innerHTML=plans.length?plans.map(p=>{
+   const s=site(p.id),e=firstSource(s),b=p.best,active=!!e&&!!b;
+   return '<article class="card-result '+(active?'':'inactive')+'"><div class="card-photo"><img loading="lazy" alt="'+esc(s.name)+' 공개 촬영 사례" src="'+esc(s.photo.src)+'"><span class="location-tag">'+esc(s.city)+'</span></div><div class="card-body"><span class="match-tag '+(active?'':'no')+'">'+(e?b?'조건 일치':'선택 시간에 불일치':'API·공개 관측 미확인')+'</span><h3>'+esc(s.name)+'</h3><div class="time-big">'+(b?fmt(b.start)+'–'+fmt(b.end):'조건 불일치')+'</div><p class="small">'+(b?'추천 시각 '+fmt(b.best.minute)+' · ':p.possible?'다른 시간 '+fmt(p.possible.start)+'–'+fmt(p.possible.end)+' · ':'오늘 해당 빛 조건 없음 · ')+compassName(p.view)+'쪽 '+Math.round(p.view)+'°</p><div class="small">'+esc(sourceLabel(e))+'</div><div class="card-foot">'+links(e)+'<a class="secondary" data-select="'+esc(s.id)+'" href="'+href('places/'+s.id+'/')+'">촬영 가이드</a></div></div></article>';
+  }).join(''):'<p class="empty">이 지역에서 검토된 촬영 지점이 없습니다.</p>';
+  const answerRows=(data.answers||[]).filter(a=>a.week===data.latest),mapped=new Set(shown.map(p=>p.id)),ok=new Set(eligible.map(p=>p.id));
+  const matched=answerRows.filter(a=>a.ids.some(id=>mapped.has(id))),feasible=matched.filter(a=>a.ids.some(id=>ok.has(id)));
+  $('finding').innerHTML='<h3>AI 추천 장소 중 내 시간에 찍을 수 있는 곳</h3><div class="comparison-bar"><div class="bar-track"><div class="bar-fill" style="width:'+(shown.length?100*eligible.length/shown.length:0)+'%"></div></div><b>'+eligible.length+' / '+shown.length+'곳</b></div><p class="small">'+(data.source==='genrank_api_v2'?'최신 API 관측 후보와 공개 사진 지점을 교차했습니다.':'공개 페이지 참조값과 연결한 검토용 후보입니다. 실제 API 연결 시 원본 응답으로 후보를 다시 계산합니다.')+'</p>'+(matched.length?'<p><b>동일 측정 주 실제 AI 답변 '+matched.length+'건 중 '+feasible.length+'건</b>에서 적합한 촬영 지점이 하나 이상 언급됐습니다.</p><p class="small">검토된 지점이 언급된 정상 답변만 분모로 집계 · 질문별 응답 단위 · 지도 전체나 실제 촬영 성공률이 아님.</p>':'<p class="small">답변 단위의 비교는 API 원본 응답이 확보되면 표시됩니다.</p>');
+  if(!keep||!selected||!plans.some(p=>p.id===selected))selected=eligible[0]?.id||plans[0]?.id||null;
+  drawDetail();renderStatus();drawSaved();if(scroll)$('resultSection').scrollIntoView({behavior:'smooth',block:'start'});
+ }
+ function canvasCtx(el,w,h){const ratio=Math.min(devicePixelRatio||1,2);el.width=w*ratio;el.height=h*ratio;el.style.aspectRatio=w+'/'+h;const c=el.getContext('2d');c.scale(ratio,ratio);return c;}
+ function drawCompass(p,sun){
+  const c=canvasCtx($('compass'),300,300), x=150,y=150,r=110;
+  c.fillStyle='#eff1e9';c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();c.strokeStyle='#b6c2b2';c.lineWidth=1;c.stroke();
+  c.font='600 13px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#43584a';
+  const pos=(a,d)=>[x+Math.sin(a*Math.PI/180)*d,y-Math.cos(a*Math.PI/180)*d];
+  for(let a=0;a<360;a+=15){const u=pos(a,r-7),v=pos(a,r);c.beginPath();c.moveTo(...u);c.lineTo(...v);c.stroke();}[[0,'북'],[90,'동'],[180,'남'],[270,'서']].forEach(([a,t])=>c.fillText(t,...pos(a,r+16)));
+  const arrow=(a,col,width,len)=>{const z=pos(a,len);c.strokeStyle=col;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(...z);c.stroke();c.fillStyle=col;c.beginPath();c.moveTo(...z);c.lineTo(...pos(a-6,len-15));c.lineTo(...pos(a+6,len-15));c.closePath();c.fill()};
+  arrow(p.view,'#2f5b48',5,r-12);arrow(sun.az,'#d59a39',3,r-29);
+  c.fillStyle='#2f5b48';c.beginPath();c.arc(x,y,7,0,Math.PI*2);c.fill();
+  const sunpos=pos(sun.az,r-29);c.fillStyle='#e9a943';c.beginPath();c.arc(...sunpos,10,0,Math.PI*2);c.fill();
+  c.font='700 11px system-ui';c.fillStyle='#2f5b48';c.fillText('카메라',150,166);
+ }
+ function drawTimeline(p,minute){
+  const c=canvasCtx($('timeline'),620,132), left=36,right=604,top=12,bottom=100,Y=a=>bottom-(a+15)/105*(bottom-top),X=m=>left+(right-left)*m/1439;
+  c.fillStyle='#f1f2ec';c.fillRect(left,top,right-left,bottom-top);
+  c.fillStyle='#cddac7';for(const w of p.windows)c.fillRect(X(w.start),top,Math.max(2,X(w.end)-X(w.start)),bottom-top);
+  c.strokeStyle='#c6cdc0';c.lineWidth=1;c.beginPath();c.moveTo(left,Y(0));c.lineTo(right,Y(0));c.stroke();
+  c.strokeStyle='#d2983f';c.lineWidth=2.5;c.beginPath();p.samples.filter((s,i)=>i%5===0).forEach((s,i)=>i?c.lineTo(X(s.minute),Y(Math.max(-15,s.alt))):c.moveTo(X(s.minute),Y(Math.max(-15,s.alt))));c.stroke();
+  c.strokeStyle='#344e43';c.lineWidth=2;c.beginPath();c.moveTo(X(minute),top);c.lineTo(X(minute),bottom);c.stroke();
+  c.fillStyle='#60705f';c.font='12px system-ui';c.textAlign='center';for(const n of [0,360,720,1080,1439])c.fillText(fmt(n),X(n),118);
+ }
+ function drawDetail(){
+  if(!selected){$('guide').innerHTML='<p class="empty">촬영 지점을 선택하세요.</p>';return}
+  const s=site(selected),p=plans.find(a=>a.id===selected),ev=evid(selected);if(!s||!p)return;
+  weatherSeq++;
+  const chosen=p.best?.best||p.possible?.best||p.samples[720],min=chosen.minute;
+  const source=ev.evidence.map(e=>'<div class="evidence-item"><span><a href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.title)+'</a><br><small>'+esc(e.week)+' · '+(e.kind==='public_reference'?'공개 페이지 집계':'정상 개별 응답')+'</small></span><b>'+e.mentions+'/'+e.trials+'건</b></div>').join('');
+  const url='https://www.google.com/maps/dir/?api=1&destination='+s.camera.join(',');
+  $('guide').innerHTML='<div class="detail-grid"><div class="detail-image"><img loading="lazy" src="'+esc(s.photo.src)+'" alt="'+esc(s.name)+' 과거 공개 촬영 사진"><div class="photo-credit">실제 과거 사진 · <a href="'+esc(s.photo.url)+'" target="_blank" rel="noopener">'+esc(s.photo.author)+'</a> · <a href="'+esc(s.photo.licenseUrl)+'" target="_blank" rel="noopener">'+esc(s.photo.license)+'</a></div></div><div class="photo-detail"><span class="guide-label">'+esc(s.city)+' / '+esc(MODES[p.mode].label)+'</span><h2>'+esc(s.name)+'</h2><p>'+esc(s.point)+'</p><div class="hl">'+(p.best?fmt(p.best.start)+'–'+fmt(p.best.end):p.possible?'다른 시간 '+fmt(p.possible.start)+'–'+fmt(p.possible.end):'오늘 조건 없음')+'</div><p class="small">'+(p.best?'선택 시간 내 추천 시각 '+fmt(min):'현재 선택 시간에는 조건을 충족하지 않습니다.')+'</p><div class="detail-actions"><a target="_blank" rel="noopener" class="primary" href="'+url+'">촬영 지점 길찾기 ↗</a><button class="secondary" id="saveShot" '+(!p.best||!observed(s)?'disabled':'')+'>내 일정에 담기</button></div><p class="small">'+esc(s.note)+'</p><a class="source-link small" href="'+esc(s.targetSource)+'" target="_blank" rel="noopener">피사체 좌표 근거 ↗</a></div></div><div class="view-grid"><div class="viz"><h3>어디를 바라보나요?</h3><p class="small">녹색: 카메라 방향 · 노란색: 태양 방향 (진북 기준)</p><canvas id="compass" class="compass" aria-label="카메라와 태양 방향 나침반"></canvas><div id="sunInfo" class="sun-info"></div></div><div class="viz"><h3>시간을 움직여 빛 확인</h3><p class="small">녹색 구간은 선택한 촬영 조건을 충족하는 시간입니다.</p><canvas id="timeline" aria-label="하루 태양 고도와 적합 시간" class="timeline"></canvas><div class="sliderrow"><strong id="minuteLabel">'+fmt(min)+'</strong><input aria-label="촬영 시각" id="minute" type="range" min="0" max="1439" step="1" value="'+min+'"></div><p id="timeDesc" class="small"></p><div class="windowlist">'+p.windows.map(w=>'<button type="button" data-minute="'+w.best.minute+'">'+fmt(w.start)+'–'+fmt(w.end)+'</button>').join('')+'</div><div style="margin-top:16px"><button id="checkWeather" class="secondary">선택 시각 날씨 확인</button><p class="small" id="weather" style="margin-top:8px">날씨는 아직 조회하지 않았습니다.</p></div></div></div><details><summary>촬영 위치 지도 및 좌표</summary><p class="small">사진에 기록된 카메라 GPS '+s.camera.map(n=>n.toFixed(6)).join(', ')+' · 피사체: '+esc(s.targetName)+' · 직선거리 '+Math.round(p.distance)+'m</p><a class="secondary" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat='+s.camera[0]+'&mlon='+s.camera[1]+'#map=17/'+s.camera.join('/')+'">OpenStreetMap에서 촬영 지점 확인 ↗</a><p class="small">지오태그는 과거 사진 촬영의 단서이며 현재 출입이나 정확한 시야를 보장하지 않습니다.</p></details><details open><summary>GenRank가 언급한 근거</summary>'+(source||'<p class="empty">관측 근거가 아직 없습니다.</p>')+ev.claims.map(q=>'<blockquote class="claim">'+esc(q.quote)+'<br><a class="source-link" href="'+esc(q.url)+'" target="_blank" rel="noopener">'+esc(q.week)+' · '+esc(q.model)+' 원문 ↗</a></blockquote>').join('')+'<p class="small">AI 답변은 품질 인증이 아닙니다. 사진의 빛 조건은 LightMap이 계산합니다.</p></details>';
+  const tick=()=>{
+   const m=Number($('minute').value),sun=p.samples[m];$('minuteLabel').textContent=fmt(m);
+   $('sunInfo').innerHTML='<span>카메라 '+compassName(p.view)+' '+Math.round(p.view)+'°</span><span>태양 '+Math.round(sun.az)+'°</span><span>고도 '+money(sun.alt)+'°</span><span>방향차 '+Math.round(sun.delta)+'°</span>';
+   $('timeDesc').textContent=sun.match?'이 시각은 기하학적 조건 일치':'이 시각은 선택한 조명 조건 불일치';
+   drawCompass(p,sun);drawTimeline(p,m);
+  };
+  $('minute').addEventListener('input',tick);tick();
+  $('saveShot').onclick=()=>{if(!p.best||!observed(s))return;const shot={id:selected,date:p.date,mode:p.mode,start:p.best.start,end:p.best.end};if(!saved.some(x=>x.id===shot.id&&x.date===shot.date&&x.mode===shot.mode)){saved=[...saved,shot].slice(0,24);persist()}drawSaved();$('saveShot').textContent='저장 완료';};
+  $('checkWeather').onclick=async()=>{
+   let seq=++weatherSeq;const m=Number($('minute').value);$('weather').textContent='실제 공개 예보를 조회 중…';$('checkWeather').disabled=true;
+   try{let u=new URL('https://api.open-meteo.com/v1/forecast');u.search=new URLSearchParams({latitude:s.camera[0],longitude:s.camera[1],hourly:'cloud_cover,precipitation',timezone:'Asia/Seoul',start_date:p.date,end_date:p.date}).toString();let r=await fetch(u,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('예보 범위 또는 연결 오류');let j=await r.json(),key=p.date+'T'+fmt(Math.floor(m/60)*60),i=j.hourly.time.indexOf(key);if(i<0)throw Error('시간 데이터 없음');if(seq!==weatherSeq)return;
+   $('weather').innerHTML='시간별 예보: 구름 '+esc(j.hourly.cloud_cover[i])+'% · 강수 '+esc(j.hourly.precipitation[i])+'mm · <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (실제 시야 보장 없음)';}
+   catch{if(seq===weatherSeq)$('weather').textContent='예보를 불러오지 못했습니다. 날짜 범위와 네트워크를 확인하세요. 빛 계산은 계속 사용할 수 있습니다.'}finally{if(seq===weatherSeq)$('checkWeather').disabled=false;};
+  };
+ }
+ function persist(){try{localStorage.setItem('lightmap-shots-v1',JSON.stringify(saved))}catch{}}
+ function drawSaved(){
+  $('savedCount').textContent=saved.length;
+  $('savedList').innerHTML=saved.length?saved.map((x,i)=>'<div class="saved-entry"><div><b>'+esc(site(x.id).name)+'</b><br><span class="small">'+esc(x.date)+' · '+esc(MODES[x.mode].label)+' · '+fmt(x.start)+'–'+fmt(x.end)+'</span></div><button data-remove="'+i+'">삭제</button></div>').join(''):'<p class="empty">촬영 가이드에서 적합한 시간을 일정에 담아 보세요. 저장은 이 기기에서만 이뤄집니다.</p>';
+  $('makePlan').disabled=!saved.length;
+ }
+ function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ function makeSchedule(){
+  const date=saved[0]?.date,city=site(saved[0]?.id)?.city;if(!date)return;const buffer=Math.min(120,Math.max(5,Number($('buffer').value)||30)),visit=15;
+  const scoped=saved.filter(x=>x.date===date&&site(x.id).city===city),ids=new Set(),items=[];
+  for(const x of scoped){if(ids.has(x.id))continue;ids.add(x.id);items.push(plan(site(x.id),date,x.mode,x.start,x.end))}
+  const path=itinerary(items,buffer,visit);
+  $('schedule').innerHTML='<p class="small">'+esc(date)+' · '+esc(city)+' · 촬영 15분 및 사용자 이동 여유 '+buffer+'분 가정. 실제 이동 시간·입장·출입 확인 필요.</p>'+(path.length?'<div class="schedule">'+path.map(x=>'<p><b>'+fmt(x.start)+'–'+fmt(x.end)+'</b> '+esc(site(x.id).name)+' · '+esc(MODES[x.mode].label)+'</p>').join('')+'</div><button class="secondary" id="calendar">달력 파일 저장 (.ics)</button>':'<p class="empty">조건을 충족하는 동선이 없습니다. 시간대를 늘려 보세요.</p>')+(path.length<saved.length?'<p class="small">다른 날짜·지역, 중복 지점 또는 시간이 겹친 '+(saved.length-path.length)+'개는 제외했습니다.</p>':'');
+  if(path.length)$('calendar').onclick=()=>{const stamp=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');let events=path.map((x,i)=>['BEGIN:VEVENT','UID:'+Date.now()+'-'+i+'@lightmap','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(localDate(date,x.start)),'DTEND:'+stamp(localDate(date,x.end)),'SUMMARY:'+site(x.id).name+' 촬영 ('+MODES[x.mode].label+')','LOCATION:'+site(x.id).point,'DESCRIPTION:현재 개방·교통·날씨 확인 필요','END:VEVENT'].join('\r\n'));download('LightMap_'+date+'.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LightMap//Photography//KO',...events,'END:VCALENDAR',''].join('\r\n'),'text/calendar;charset=utf-8')};
+ }
+ async function refresh(){if(location.protocol==='file:'){renderStatus();return}
+  status='loading';renderStatus();try{const res=await fetch('/api/data',{signal:AbortSignal.timeout(55000),cache:'no-store'});if(!res.ok)throw Error();const v=await res.json();if(!Array.isArray(v.sites)||!['genrank_api_v2','public_reference'].includes(v.source))throw Error();data=v;status=v.status;update({keep:true})}catch{status='upstream_error';renderStatus()}
+ }
+ document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-mode],[data-select],[data-minute],[data-remove]');if(!a)return;
+  if(a.dataset.mode){mode=a.dataset.mode;makeModes();update({keep:true});}
+  else if(a.dataset.select){if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();selected=a.dataset.select;drawDetail();if(location.protocol!=='file:')history.replaceState(null,'','/places/'+selected+'/');$('detailSection').scrollIntoView({behavior:'smooth',block:'start'});}
+  else if(a.dataset.minute){$('minute').value=a.dataset.minute;$('minute').dispatchEvent(new Event('input'))}
+  else if(a.dataset.remove!==undefined){saved.splice(Number(a.dataset.remove),1);persist();drawSaved();$('schedule').innerHTML='';}
+ });
+ $('searchForm').addEventListener('submit',e=>{e.preventDefault();update({scroll:true})});
+ $('refresh').onclick=refresh;$('makePlan').onclick=makeSchedule;
+ $('city').addEventListener('change',()=>update());makeModes();update({keep:!!selected});refresh();
+})();

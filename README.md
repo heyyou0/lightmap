@@ -1,1 +1,54 @@
-# lightmap
+# LightMap — 빛이 드는 시간
+
+**AI가 추천한 관광지 중, 내가 원하는 사진을 찍을 수 있는 위치·시간·방향을 역탐색하는 서비스.** RankRipple과 별개의 새 프로젝트다.
+
+## 현재 개발 범위 / v0.1.0
+- 서울·부산·경주 7개 촬영 사례. Wikimedia Commons의 공개 사진에 기록된 카메라 좌표와 별도로 확인한 피사체 중심 좌표를 연결했다. 사진은 960px 썸네일로 저장하며, 원본·작가·라이선스 링크는 개별 가이드에 제공한다.
+- 순광, 측광, 노을·역광, 블루아워 유형과 가능한 날짜·시간에 맞는 장소 역탐색. 진북 기준 각도, 일별 태양 고도 그래프와 스크러버, 공개 지도 링크, 시간별 Open-Meteo 예보 조회.
+- 실제 API 응답에서 발견한 장소만 관측 후보로 취급한다. API가 없는 상태에서 보여 주는 공개 GenRank 페이지 참조 수치는 명확히 분리한다. 최초 커밋의 API archive는 비어 있으며 실제 인증된 응답을 꾸며 넣지 않았다.
+- 여러 지점의 시간 창과 사용자 이동 여유를 고려해 촬영 순서를 구성한다. 실제 수송 경로 최적화는 아니므로 길찾기에서 이동 시간을 검증해야 한다. 일정은 브라우저 로컬에 저장하며 .ics 다운로드를 지원한다.
+
+## 실행
+Node.js 24 권장, 외부 npm 런타임 의존성 없음.
+```bash
+npm test
+npm run build
+npm start
+# http://localhost:8000
+```
+`preview.html`은 빌드 시 생성하는 오프라인 검토용 HTML(사진 포함). 웹사이트 운영의 핵심 통계는 `/api/data`가 반환하는 API 기반 자료다.
+
+## GenRank 데이터
+출처: [GenRank.com](https://www.genrank.com/ko-kr/) 및 [공식 API 문서](https://www.genrank.com/api/v2/docs.md).
+- [국내 관광 명소](https://www.genrank.com/ko-kr/q/travel-attractions-best-general)
+- [야경 예쁜 명소](https://www.genrank.com/ko-kr/q/travel-attractions-best-general-3)
+- [데이트하기 좋은 명소](https://www.genrank.com/ko-kr/q/travel-attractions-best-general-4)
+
+직접 호출:
+- `GET /api/v2/runs?language=ko&scope=national&weeks=26`
+- `GET /api/v2/questions/{slug}/results?language=ko&week=YYYY-MM-DD`
+
+Cloudflare Pages Function은 서버에서 최신 완료 주의 개별 응답을 직접 읽는다. 캐시와 동시 요청 합치기, 오류/부분 응답 안내 및 검증된 보존본을 제공한다. GitHub Actions workflow가 기존 보존본에 없는 완료 주를 수집하여 점진적으로 가능한 최대 26주를 쌓는다. 실패/빈 응답은 분모에 넣지 않는다. 한 답변에서 같은 장소가 반복 등장해도 한 번만 센다. 공통 패널/공통 질문 조건이 아닌 서로 다른 주를 같은 표본으로 합산하지 않는다.
+
+실제 API 데이터를 받은 뒤에는 질문·주차별 정상 응답 중 검토된 장소가 등장한 답변, 그중 선택한 빛·시간 조건이 맞는 지점이 하나 이상 등장한 답변을 계산한다. 이 통계는 실제 촬영 성공률이나 장소 품질을 뜻하지 않는다.
+
+## 새 Cloudflare Pages 프로젝트 만들기
+1. Workers & Pages → Pages → GitHub 저장소 `heyyou0/lightmap` 연결. 기존 RankRipple 프로젝트는 수정하지 않는다.
+2. Project name: `lightmap` (이미 사용 중인 이름이면 `lightmap-kr` 등 가용 이름 사용), Production branch: `main`, Framework: None.
+3. Build command: `npm run build`, output: `dist`, root: 비워둠. Node 24 권장. Pages Functions는 저장소 루트의 `functions` 디렉터리를 사용한다.
+4. 프로젝트 Settings → Variables and Secrets → Production Secret: `GENRANK_API_KEY`. 키는 사용자 본인이 입력하고 GitHub 코드나 채팅으로 공유하지 않는다. 환경 변수 `LIGHTMAP_URL`에 실제 Pages 도메인(마지막 슬래시 없이)을 선택 설정하면 canonical과 sitemap가 생성된다.
+5. (권장) Cloudflare KV namespace를 새로 만들고 같은 Pages 프로젝트에 binding name `LIGHTMAP_DATA`로 연결. 영구 응답 및 전역 최신 확인 캐시를 사용한다. KV를 설정하지 않아도 Pages edge cache와 GitHub 보존본을 사용할 수 있으나 에지 캐시에는 지역별 차이가 있을 수 있다.
+6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다.
+7. 배포 후 `/api/data`에서 version, status(live/cached), source(genrank_api_v2), historyWeeks, records, latest를 확인한다. `/release.json`은 정적 빌드 시점의 자료를 나타낸다. 최초 검토 시 키 미설정 상태라면 재제출하지 않는다.
+
+## 물리 계산·한계
+NOAA/Meeus 태양 위치 공식(기하학적 고도)과 지구 구면 방위각을 사용한다. [NOAA Solar Calculator](https://gml.noaa.gov/grad/solcalc/).
+- 순광: 카메라 방향과 태양 방향의 수평 차이 145–180°, 태양 고도 10–55°.
+- 측광: 65–115°, 고도 8–45°.
+- 노을·역광: 0–35°, 고도 −0.8–12°.
+- 블루아워: 고도 −8~−4°.
+연속 5분 이상 조건이 맞는 구간만 출력한다. 임계값은 프로젝트가 정한 촬영 계획용 근사 기준이다. 산·건물이 햇빛이나 피사체를 가리는지, 인공조명 가동 여부 및 카메라 높이, 기상 상태는 계산하지 않는다. 공개 사진 좌표의 정확성과 현재 보행 가능 여부는 현장 답사가 필요하다. 카메라에서 피사체까지 구면 직선거리이며 도보 이동 경로가 아니다.
+
+## 사진·도구
+사진은 src/catalog.mjs의 각 Wikimedia Commons 원본 링크 및 라이선스에 표시한 CC0, CC BY 2.0, CC BY-SA 2.0 저작물을 원본의 리사이즈된 썸네일로 사용한다. 이미지와 코드의 라이선스는 별개다. 외부 사진은 사실적인 촬영 사례의 참고이며 예상 촬영 결과를 합성한 것이 아니다. OpenStreetMap으로 지도 링크를 제공하며, Open-Meteo를 선택적 공개 날씨 예보에 사용한다. 
+ChatGPT를 기획·소스 개발·검증·문서화에 활용했다. 
