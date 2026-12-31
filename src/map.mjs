@@ -24,9 +24,10 @@ export function directionStyle(view,sun){
 
 // External Google Maps Directions opens a real route calculation; the local
 // optimizer deliberately uses an explicit user transfer buffer instead.
-export function directionsURL(sites){
+export function directionsURL(sites,mode){
  if(sites.length<2)return googleMapURL(sites[0]);
  const p=new URLSearchParams({api:'1',origin:sites[0].camera.join(','),destination:sites.at(-1).camera.join(',')});
+ if(mode)p.set('travelmode',mode==='foot'?'walking':'driving');
  if(sites.length>2)p.set('waypoints',sites.slice(1,-1).map(s=>s.camera.join(',')).join('|'));
  return 'https://www.google.com/maps/dir/?'+p;
 }

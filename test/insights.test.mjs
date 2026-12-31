@@ -33,7 +33,7 @@ test('winter Seoul example: actual geometry changes available candidates 1 → 3
  assert.equal(x.current.count,1);assert.equal(x.best.count,3);assert.equal(x.shift,-126);assert.deepEqual(x.gained,['nseoul','banpo']);
 });
 test('all verified photo locations have finite solar calculations',()=>{
- assert.equal(CATALOG.length,18);assert.equal(new Set(CATALOG.map(s=>s.id)).size,18);
+ assert.equal(CATALOG.length,27);assert.equal(new Set(CATALOG.map(s=>s.id)).size,27);
  CATALOG.forEach(s=>{assert.ok(s.camera.every(Number.isFinite)&&(s.target?.every(Number.isFinite)||Number.isFinite(s.heading)));assert.ok(Number.isFinite(plan(s,'2026-12-31','front').view));assert.ok(s.photo.url.startsWith('https://commons.wikimedia.org/wiki/File:'))});
 });
 

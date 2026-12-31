@@ -1,5 +1,6 @@
 // NOAA/Meeus solar geometry; azimuth clockwise from true north.
-// Geometric altitude (no refraction): planning estimate, not terrain/shadow prediction.
+// Geometric altitude (no refraction); optional sampled obstruction profile.
+import {shadowAssessment} from "./spatial.mjs";
 const R=Math.PI/180,D=180/Math.PI;
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export const norm=x=>(x%360+360)%360;
@@ -47,14 +48,14 @@ export function evaluate(mode,sun,view){
  const dd=m.delta?Math.abs(delta-m.idealDelta)/Math.max(15,m.delta[1]-m.delta[0]):0;
  return {match,delta,score:Math.round(clamp(100-25*da-35*dd,0,100))};
 }
-export function plan(site,date,mode,start=0,end=1439){
+export function plan(site,date,mode,start=0,end=1439,{profile=null,useShadow=false}={}){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(localDate(date).getTime())||!MODES[mode]||start<0||end>1439||start>end)throw Error('INVALID_INPUT');
  const view=Number.isFinite(site.heading)?norm(site.heading):bearing(site.camera,site.target),samples=[],windows=[];
  let window=null;
  for(let minute=0;minute<=1439;minute++){
   const sun=solar(localDate(date,minute),...site.camera),ev=evaluate(mode,sun,view);
-  const s={minute,...sun,...ev};samples.push(s);
-  if(ev.match){if(!window)window={start:minute,end:minute,best:s};window.end=minute;if(s.score>window.best.score)window.best=s;}
+  const shadow=shadowAssessment(mode,sun,profile,site),s={minute,...sun,...ev,geometryMatch:ev.match,shadow,match:ev.match&&!(useShadow&&shadow.filter)};samples.push(s);
+  if(s.match){if(!window)window={start:minute,end:minute,best:s};window.end=minute;if(s.score>window.best.score)window.best=s;}
   else if(window){if(window.end-window.start>=4)windows.push(window);window=null;}
  }
  if(window&&window.end-window.start>=4)windows.push(window);
@@ -65,19 +66,22 @@ export function plan(site,date,mode,start=0,end=1439){
  }).sort((a,b)=>b.best.score-a.best.score||a.start-b.start);
  const best=available[0]||null;
  const possible=windows.slice().sort((a,b)=>Math.min(Math.abs(a.start-end),Math.abs(a.end-start))-Math.min(Math.abs(b.start-end),Math.abs(b.end-start)))[0]||null;
- return {id:site.id,mode,date,view,distance:site.target?distance(site.camera,site.target):null,available,windows,best,possible,samples};
+ return {id:site.id,mode,date,view,profile,useShadow,geometryMinutes:samples.filter(s=>s.geometryMatch&&s.minute>=start&&s.minute<=end).length,blockedMinutes:samples.filter(s=>s.geometryMatch&&s.shadow.filter&&s.minute>=start&&s.minute<=end).length,distance:site.target?distance(site.camera,site.target):null,available,windows,best,possible,samples};
 }
 export function itinerary(items,transfer=30,visit=15){
- // Guaranteed chosen intervals respect user's buffer; not an actual routing engine.
- // DP over minute-index time windows and bitset of unique locations, capped at seven locations.
- const chosen=items.filter(p=>p.available.length).slice(0,7);
+ // Earliest completion DP over unique locations. Transfer may be directional.
+ const chosen=items.filter(p=>p.available.length);
+ if(chosen.length>20)throw Error("Too many sites for a single-city itinerary");
+ const travel=typeof transfer==="function"?transfer:()=>transfer;
  let states=[{end:0,mask:0,path:[],score:0}];
  for(let step=0;step<chosen.length;step++){
   const next=new Map();
   for(const s of states)for(let i=0;i<chosen.length;i++){
    if(s.mask&(1<<i))continue;
    for(const w of chosen[i].available){
-    const start=Math.max(w.start,s.end+(s.path.length?transfer:0));
+    const gap=s.path.length?travel(s.path.at(-1).id,chosen[i].id):0;
+    if(!Number.isFinite(gap)||gap<0)continue;
+    const start=Math.max(w.start,s.end+gap);
     const end=start+visit;
     if(end>w.end)continue;
     const entry={...s,end,mask:s.mask|(1<<i),score:s.score+w.best.score,path:[...s.path,{id:chosen[i].id,start,end,mode:chosen[i].mode}]};
@@ -96,7 +100,7 @@ export function itinerary(items,transfer=30,visit=15){
 // schedulable single-city itinerary (under user's fixed transfer buffer).
 // A candidate which fits for 5 minutes is not necessarily a 15-minute visit.
 export function optimizeVisitWindow(plans,start,end,transfer=30,visit=15){
- if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>1439||end-start<4||!Number.isInteger(transfer)||transfer<0||!Number.isInteger(visit)||visit<1)throw Error('INVALID_VISIT_WINDOW');
+ if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>1439||end-start<4||!(typeof transfer==="function"||Number.isInteger(transfer)&&transfer>=0)||!Number.isInteger(visit)||visit<1)throw Error('INVALID_VISIT_WINDOW');
  const duration=end-start;
  const routesAt=t=>itinerary(plans.map(p=>({...p,available:p.windows.flatMap(w=>{
   const a=Math.max(w.start,t),b=Math.min(w.end,t+duration);

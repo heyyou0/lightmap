@@ -12,7 +12,7 @@ class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2
 async function setup(response=reference,page=html){
  const registry=new Map(),listeners=new Map(),storage=new Map(),errors=[];
  class Element{
-  constructor(id='',attrs=''){this.id=id;this.attrs=attrs;this.value=attrs.match(/value="([^"]*)"/)?.[1]||'';this.disabled=/\bdisabled\b/.test(attrs);this.textContent='';this.className='';this.style={};this.handlers={};this.children=[];this._html='';}
+  constructor(id='',attrs=''){this.id=id;this.attrs=attrs;this.value=attrs.match(/value="([^"]*)"/)?.[1]||'';this.disabled=/\bdisabled\b/.test(attrs);this.checked=/\bchecked\b/.test(attrs);this.textContent='';this.className='';this.style={};this.handlers={};this.children=[];this._html='';}
   set innerHTML(value){this._html=value;for(const id of this.children)registry.delete(id);this.children=[];for(const m of value.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)){registry.set(m[1],new Element(m[1],m[0]));this.children.push(m[1]);}}
   get innerHTML(){return this._html}
   addEventListener(type,fn){this.handlers[type]=fn} dispatchEvent(e){this.handlers[e.type]?.(e)} scrollIntoView(){} getContext(){return ctx2d} click(){this.onclick?.()}
@@ -36,6 +36,7 @@ test('UI no key: no recommendation, fabricated count or schedule',async()=>{
 });
 test('UI actual-schema fixture, apply shift, save auto route, filter question and regions, validate invalid input',async()=>{
  const {element:e,clickData,submit,storage}=await setup(payload([measured(['동대문디자인플라자','경복궁','남산서울타워','반포대교','성산일출봉'])]));
+ e('shadowToggle').checked=false;e('shadowToggle').handlers.change();
  assert.match(e('status').textContent,/직접 수집 완료/);assert.match(e('resultSub').textContent,/1곳 \/ 관측 후보 4곳/);
  assert.match(e('optimization').innerHTML,/11:54–14:24/);assert.match(e('optimization').innerHTML,/\+2/);
  clickData({applyStart:'714',applyEnd:'864'});assert.equal(e('start').value,'11:54');assert.equal(e('end').value,'14:24');assert.match(e('resultSub').textContent,/3곳/);
@@ -104,4 +105,14 @@ test('new decision panel uses actual answer evidence, route, weekly filtering an
  clickData({week:'2026-12-20'});assert.equal(e('measurementWeek').value,'2026-12-20');assert.match(e('resultSub').textContent,/2026-12-20/);
  clickData({preset:'sunset'});assert.equal(e('date').value,'2027-01-01');assert.match(e('resultTitle').textContent,/노을/);assert.ok(storage.get('lightmap-recent-plan-v1'));
  e('restorePlan').onclick();assert.match(e('resultTitle').textContent,/노을/);
+});
+
+test('road mode margin, measured shadow comparison and newly linked city work in bundled UI',async()=>{
+ const {element:e,clickData}=await setup(payload([measured(['광화문','남산서울타워','롯데월드타워','도담삼봉'])]));
+ assert.match(e('routeInsight').innerHTML,/추가 여유/);assert.match(e('routeInsight').innerHTML,/OSRM\/FOSSGIS/);
+ e('routeTransport').value='foot';e('routeTransport').onchange();assert.match(e('routeInsight').innerHTML,/도보 도로망 시간/);
+ e('routeBuffer').value='0';e('routeBuffer').handlers.change();assert.match(e('routeInsight').innerHTML,/추가 여유 0분/);
+ e('city').value='단양';e('city').handlers.change();clickData({mode:'silhouette'});
+ assert.match(e('results').innerHTML,/도담삼봉/);assert.match(e('shadowEvidence').innerHTML,/지형·건물 차폐 근사/);
+ e('shadowToggle').checked=false;e('shadowToggle').handlers.change();assert.match(e('shadowEvidence').innerHTML,/차폐 반영 꺼짐/);
 });
