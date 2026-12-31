@@ -64,3 +64,21 @@ test('production handler revalidates the latest measured question even if it is 
   const second=await(await handler({request,env})).json();assert.equal(second.status,'cached');assert.equal(calls.length,4);
  }finally{globalThis.fetch=original}
 });
+
+test('new KV namespace initializes despite previously cached unbound response',async()=>{
+ const original=globalThis.fetch,originalCaches=globalThis.caches,edition='2099-01-04',calls=[],kvStore=new Map();
+ try{
+  globalThis.fetch=async url=>{calls.push(url);if(url.includes('/runs?'))return Response.json({runs:[{status:'completed',week_start:edition,language:'ko',scope:'national'}]});const slug=new URL(url).pathname.split('/')[4];return Response.json({question:{slug},week_start:edition,responses:[{model_id:'test',week_start:edition,status:'ok',response_text:'경복궁 사진',entities:[{name:'경복궁'}]}]})};
+  let edge=null;
+  globalThis.caches={default:{match:async()=>edge?.clone(),put:async(_k,v)=>{edge=v.clone()}}};
+  const old=(await import('../functions/api/data.js?new_namespace_old')).onRequestGet;
+  const first=await(await old({request,env:{GENRANK_API_KEY:'test-only',LIGHTMAP_DATA:'old-string'}})).json();
+  assert.equal(first.storageStatus,'invalid_binding');assert.equal(calls.length,4);
+  const fresh=(await import('../functions/api/data.js?new_namespace_fresh')).onRequestGet;
+  const env={GENRANK_API_KEY:'test-only',LIGHTMAP_DATA:{get:async k=>kvStore.get(k)??null,put:async(k,v)=>kvStore.set(k,JSON.parse(v))}};
+  const saved=await(await fresh({request,env})).json();
+  assert.equal(saved.status,'live');assert.equal(saved.storageStatus,'ready');assert.equal(saved.storageWarning,false);assert.equal(calls.length,8);
+  assert.ok(kvStore.get('archive').records.length>=archived.records.length);assert.equal(kvStore.get('latest-response-v5').storageStatus,'ready');
+  const cached=await(await fresh({request,env})).json();assert.equal(cached.storageStatus,'ready');assert.equal(cached.status,'cached');assert.equal(calls.length,8);
+ }finally{globalThis.fetch=original;if(originalCaches===undefined)delete globalThis.caches;else globalThis.caches=originalCaches;}
+});

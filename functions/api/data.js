@@ -35,7 +35,10 @@ export async function onRequestGet({request,env}){
  if(!key)return json({version:VERSION,status:'not_configured',...storageFields(storageStatus),...summary(archive)});
  const cacheKey=new Request(new URL('/__lightmap_internal_edition_v5',request.url));
  const newestFetch=Math.max(0,...archive.records.map(r=>Date.parse(r.fetchedAt)||0));
- const current=c=>c?.version===VERSION&&Number(c.records)>=archive.records.length&&c.checkedAt>=Math.max(newestFetch,Date.parse(pinned.updatedAt)||0)&&Date.now()-c.checkedAt<(['live','cached'].includes(c.status)?TTL:300000);
+ // A fresh namespace must be initialized, even if the prior deployment left a
+ // valid in-memory/edge response. A response created without KV is not evidence
+ // that the newly bound namespace has been written.
+ const current=c=>storageStatus!=='empty'&&!(storageStatus==='ready'&&!['ready','write_error'].includes(c?.storageStatus))&&c?.version===VERSION&&Number(c.records)>=archive.records.length&&c.checkedAt>=Math.max(newestFetch,Date.parse(pinned.updatedAt)||0)&&Date.now()-c.checkedAt<(['live','cached'].includes(c.status)?TTL:300000);
  const canReadKV=storageStatus==='ready'||storageStatus==='empty';
  // A KV cache read failure must not skip in-memory or edge-cache fallbacks.
  const cachedData=c=>({...c,...storageFields(storageStatus==='ready'&&c.storageStatus==='write_error'?'write_error':storageStatus),status:c.status==='live'?'cached':c.status});
