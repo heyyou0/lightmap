@@ -1,5 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {QUESTIONS} from '../src/catalog.mjs';
+import {prepareArchive} from '../scripts/prepare-archive.mjs';
+const archived=await prepareArchive();
 const request=new Request('https://lightmap.test/api/data');
 const week='2026-12-27';
 test('runtime actual request path, auth, no-key and failed response, cache and changing results',async()=>{
@@ -9,6 +11,7 @@ test('runtime actual request path, auth, no-key and failed response, cache and c
   const noKey=await fresh('missing');const pending=await (await noKey({request,env:{}})).json();
   assert.equal(pending.status,'not_configured'); // a genuine build archive may already exist in Actions.
   assert.equal(pending.source,'genrank_api_v2');
+  assert.equal(pending.records,archived.records.length);
   const failed=await fresh('unauthorized');globalThis.fetch=async()=>new Response(null,{status:401});
   const error=await(await failed({request,env:{GENRANK_API_KEY:'test-only'}})).json();assert.equal(error.status,'upstream_error');assert.equal(error.error,'UPSTREAM_401');assert.deepEqual(error.answers,pending.answers);
   // Use a test date not present in the measured archive, to require direct dated requests.

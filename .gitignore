@@ -8,3 +8,5 @@ dist/
 preview.html
 screenshots/
 data/archive.tmp.json
+
+data/archive.generated*.mjs

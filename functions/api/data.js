@@ -1,5 +1,5 @@
 import {sync,summary,merge} from '../../src/genrank.mjs';
-import pinned from '../../data/archive.json' with {type:'json'};
+import pinned from '../../data/archive.generated.mjs';
 import {VERSION,QUESTIONS} from '../../src/catalog.mjs';
 const TTL=6*60*60*1000;
 let pending=null,last=null;
