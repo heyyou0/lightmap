@@ -2,17 +2,17 @@
 
 **AI가 추천한 관광지 중, 내가 원하는 사진을 찍을 수 있는 위치·시간·방향을 역탐색하는 서비스.** RankRipple과 별개의 새 프로젝트다.
 
-## 현재 개발 범위 / v0.2.0
+## 현재 개발 범위 / v0.3.0
 - 서울·부산·경주·제주 10개 촬영 사례. Wikimedia Commons의 공개 사진에 기록된 카메라 좌표와 별도로 확인한 피사체 중심 좌표를 연결했다. 사진은 960px 썸네일로 저장하며, 원본·작가·라이선스 링크는 개별 가이드에 제공한다.
 - 순광, 측광, 노을·역광, 블루아워 유형과 가능한 날짜·시간에 맞는 장소 역탐색. 진북 기준 각도, 일별 태양 고도 그래프와 스크러버, OpenStreetMap 실제 지도(클릭 후 로드), 카카오맵 목적지 길찾기, 시간별 Open-Meteo 예보 조회.
 - **시간 재설계:** 선택한 여행 시간의 길이를 고정하고 가능한 시작 시각 전체(1분 단위)를 탐색한다. 검토된 촬영 지점 수를 최대화하고 동률이면 실제 AI 응답의 포함 건수, 시간 이동량 최소화 순으로 결정한다. 선택한 시간과 대안의 후보 수·추가/제외 장소 및 질문별 실제 AI 답변 수를 보여 준다. 각 지점 최소 5개 연속 1분 관측을 기준으로 삼으며 동시에 모두 방문 가능하다는 뜻은 아니다.
-- 질문별 필터와 실측 주차별 기록: 최신 완료 주의 정상 응답만 현재 추천 후보에 사용하고, 과거는 질문·주별 언급/응답을 표시한다. 미수집은 미수집, 정상 응답에서 한 번도 언급되지 않은 경우만 0으로 표시한다.
-- 실제 API 응답에서 발견한 장소만 관측 후보로 취급한다. API가 없는 상태에서 보여 주는 공개 GenRank 페이지 참조 수치는 명확히 분리한다. 최초 커밋의 API archive는 비어 있으며 실제 인증된 응답을 꾸며 넣지 않았다.
+- 질문별 필터와 실측 주차별 기록: 최신 수집 주 또는 사용자가 선택한 과거 측정 주의 정상 API 응답만 추천 후보에 사용한다. 질문·주별 언급/응답 및 미연결 장소를 표시한다. 미수집은 미수집, 정상 응답에서 한 번도 언급되지 않은 경우만 0으로 표시한다.
+- 실제 API 응답에서 발견한 장소만 관측 후보로 취급한다. API 수집 전 또는 정상 답변과 촬영 좌표가 연결되지 않은 경우에는 추천 수치·시간 최적화·일정 제안을 제공하지 않는다. 고정 참조 수치는 삭제했다. 최초 커밋의 API archive는 비어 있으며 실제 인증된 응답을 꾸며 넣지 않았다.
 - 여러 지점의 시간 창과 사용자 이동 여유를 고려해 촬영 순서를 구성한다. 실제 수송 경로 최적화는 아니므로 길찾기에서 이동 시간을 검증해야 한다. 일정은 브라우저 로컬에 저장하며 .ics 다운로드를 지원한다.
 
 ## 검증
 
-`npm test`: 태양 위치, 기준 시간대, 실제 사진 데이터, 질문별 통계, 미수집/0 구분, API 요청·오류·완료 주 캐싱, HTML 번들 동작 테스트. UI 테스트는 브라우저가 아니라 DOM/canvas 스텁으로 실제 번들 JS를 실행하므로 배포 후 휴대폰 실제 렌더링을 별도로 확인한다. 2026-12-31 서울 순광 예시(공개 페이지 참조 모드): 14:00–16:30 1곳 → 11:54–14:24 3곳. 이 숫자는 기하학적 조건 일치이고 실제 방문·촬영 성공률이 아니다.
+`npm test`: 태양 위치, 기준 시간대, 실제 사진 데이터, 질문별 통계, 미수집/0 구분, API 요청·오류·완료 주 캐싱, HTML 번들 동작 테스트. UI 테스트는 브라우저가 아니라 DOM/canvas 스텁으로 실제 번들 JS를 실행하므로 배포 후 휴대폰 실제 렌더링을 별도로 확인한다. 테스트 파일 안에서만 합성 API 응답을 사용하여 추천 결과가 API 내용과 측정 주에 맞춰 달라지는지 검증한다. 운영 데이터에 합성 응답을 포함하지 않는다. 실제 인증된 API 응답 및 배포 검증은 별도로 수행한다.
 
 ## 실행
 Node.js 24 권장, 외부 npm 런타임 의존성 없음.
@@ -22,7 +22,7 @@ npm run build
 npm start
 # http://localhost:8000
 ```
-`preview.html`은 빌드 시 생성하는 오프라인 검토용 HTML(사진 포함). 웹사이트 운영의 핵심 통계는 `/api/data`가 반환하는 API 기반 자료다.
+`preview.html`은 빌드 시 생성하는 오프라인 검토용 HTML(사진 포함). 웹사이트 운영의 핵심 통계는 `/api/data`가 반환하는 API 기반 자료다. 오프라인 파일도 실제 수집된 보존본이 없으면 추천을 표시하지 않는다.
 
 ## GenRank 데이터
 출처: [GenRank.com](https://www.genrank.com/ko-kr/) 및 [공식 API 문서](https://www.genrank.com/api/v2/docs.md).
@@ -44,7 +44,7 @@ Cloudflare Pages Function은 서버에서 최신 완료 주의 개별 응답을 
 3. Build command: `npm run build`, output: `dist`, root: 비워둠. Node 24 권장. Pages Functions는 저장소 루트의 `functions` 디렉터리를 사용한다.
 4. 프로젝트 Settings → Variables and Secrets → Production Secret: `GENRANK_API_KEY`. 키는 사용자 본인이 입력하고 GitHub 코드나 채팅으로 공유하지 않는다. 환경 변수 `LIGHTMAP_URL`에 실제 Pages 도메인(마지막 슬래시 없이)을 선택 설정하면 canonical과 sitemap가 생성된다.
 5. (권장) Cloudflare KV namespace를 새로 만들고 같은 Pages 프로젝트에 binding name `LIGHTMAP_DATA`로 연결. 영구 응답 및 전역 최신 확인 캐시를 사용한다. KV를 설정하지 않아도 Pages edge cache와 GitHub 보존본을 사용할 수 있으나 에지 캐시에는 지역별 차이가 있을 수 있다.
-6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다.
+6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 첫 확인은 max_questions=3(최신 주), 이후 최대 78까지 선택해 과거 주를 수집한다. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다.
 7. 배포 후 `/api/data`에서 version, status(live/cached), source(genrank_api_v2), historyWeeks, records, latest를 확인한다. `/release.json`은 정적 빌드 시점의 자료를 나타낸다. 최초 검토 시 키 미설정 상태라면 재제출하지 않는다.
 
 ## 물리 계산·한계

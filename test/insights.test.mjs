@@ -24,7 +24,7 @@ test('historical measurements distinguish no mention and not collected',()=>{
  assert.equal(series[0].rate,.5);assert.equal(series[1].rate,null);assert.equal(series[2].rate,0);
 });
 test('question scope uses only matching question/edition and leaves public estimates out of answer count',()=>{
- const d={latest:'2026-12-27',sites:[{id:'a',evidence:[{slug:'x'},{slug:'y'}]}],answers:[{week:'2026-12-20',slug:'x',ids:['a']},{week:'2026-12-27',slug:'y',ids:['a']},{week:'2026-12-27',slug:'x',ids:['a']}]};
+ const d={source:'genrank_api_v2',latest:'2026-12-27',sites:[{id:'a',claims:[],weekly:[{week:'2026-12-27',slug:'x',mentions:1,trials:6},{week:'2026-12-27',slug:'y',mentions:3,trials:6}]}],answers:[{week:'2026-12-20',slug:'x',ids:['a']},{week:'2026-12-27',slug:'y',ids:['a']},{week:'2026-12-27',slug:'x',ids:['a']}]};
  const x=scopedEvidence(d,'x');assert.equal(x.answers.length,1);assert.equal(x.sites.get('a').evidence.length,1);
  assert.deepEqual(scopedEvidence({latest:d.latest,sites:d.sites},'all').answers,[]);
 });

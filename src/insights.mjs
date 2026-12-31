@@ -1,8 +1,10 @@
 // Planning evidence intersects a verified GenRank answer with a geo-tagged photo.
 // A window is feasible iff it has >= 5 consecutive one-minute observations.
-export function scopedEvidence(data,slug='all'){
- const sites=new Map(data.sites.map(s=>[s.id,{...s,evidence:s.evidence.filter(e=>slug==='all'||e.slug===slug)}]));
- const answers=(data.answers||[]).filter(a=>a.week===data.latest&&(slug==='all'||a.slug===slug));
+export function scopedEvidence(data,slug='all',week=data.latest){
+ const valid=data.source==='genrank_api_v2'&&!!week;
+ const filter=e=>valid&&e.week===week&&(slug==='all'||e.slug===slug);
+ const sites=new Map(data.sites.map(s=>[s.id,{...s,evidence:(s.weekly||[]).filter(e=>filter(e)&&e.mentions>0&&e.trials>0).map(e=>({...e,id:s.id,kind:'api_individual_week'})),claims:(s.claims||[]).filter(filter)}]));
+ const answers=(data.answers||[]).filter(filter);
  return {sites,answers};
 }
 export function coverage(ids,answers){

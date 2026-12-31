@@ -6,7 +6,7 @@ import {summary,merge,normalizeRecord} from '../src/genrank.mjs';import {QUESTIO
 execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'ignore'});
 const html=readFileSync('dist/index.html','utf8'),script=html.match(/<script>([\s\S]*)<\/script>/)[1],week='2026-12-27';
 const archive={schema:1,source:'genrank_api_v2',records:[]};
-const reference={version:'0.2.0',status:'not_configured',...summary(archive)};
+const reference={version:'0.3.0',status:'not_configured',...summary(archive)};
 const ctx2d=new Proxy({}, {get:()=>()=>{},set:()=>true});
 class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-31T03:00:00Z']))}}
 async function setup(response=reference,page=html){
@@ -26,9 +26,17 @@ async function setup(response=reference,page=html){
  await new Promise(r=>setImmediate(r));
  return {element,clickData,submit,storage,errors};
 }
-test('UI reference boot, apply shift, save auto route, filter question and regions, validate invalid input',async()=>{
- const {element:e,clickData,submit,storage}=await setup();
- assert.match(e('status').textContent,/미설정/);assert.match(e('resultSub').textContent,/1곳 \/ 관측 후보 4곳/);
+// Synthetic API-shaped payloads only in test code, never shipped in archive.
+const measured=(names,w=week,qi=0)=>normalizeRecord({question:{slug:QUESTIONS[qi].slug},week_start:w,responses:names.map((name,i)=>({model_id:'test'+i,week_start:w,status:'ok',response_text:name+' 사진',entities:[{name,role:'answer'}],citations:[]}))},QUESTIONS[qi],w);
+const payload=(records)=>({version:'0.3.0',status:'live',...summary(merge(archive,records))});
+test('UI no key: no recommendation, fabricated count or schedule',async()=>{
+ const {element:e}=await setup();
+ assert.match(e('status').textContent,/미설정/);assert.match(e('resultSub').textContent,/실제 API 응답/);
+ assert.doesNotMatch(e('results').innerHTML,/card-result/);assert.doesNotMatch(e('optimization').innerHTML,/data-apply-start/);
+});
+test('UI actual-schema fixture, apply shift, save auto route, filter question and regions, validate invalid input',async()=>{
+ const {element:e,clickData,submit,storage}=await setup(payload([measured(['동대문디자인플라자','경복궁','남산서울타워','반포대교','성산일출봉'])]));
+ assert.match(e('status').textContent,/직접 수집 완료/);assert.match(e('resultSub').textContent,/1곳 \/ 관측 후보 4곳/);
  assert.match(e('optimization').innerHTML,/11:54–14:24/);assert.match(e('optimization').innerHTML,/\+2/);
  clickData({applyStart:'714',applyEnd:'864'});assert.equal(e('start').value,'11:54');assert.equal(e('end').value,'14:24');assert.match(e('resultSub').textContent,/3곳/);
  e('autoPlan').onclick();assert.match(e('autoSuggestion').innerHTML,/방문 순서/);e('saveAuto').onclick();assert.ok(JSON.parse(storage.get('lightmap-shots-v1')).length>0);e('makePlan').onclick();assert.match(e('schedule').innerHTML,/달력 파일 저장/);
@@ -39,13 +47,23 @@ test('UI reference boot, apply shift, save auto route, filter question and regio
 test('UI API response renders actual answer count, weekly no-mention and map action',async()=>{
  const raw={question:{slug:QUESTIONS[0].slug},week_start:week,methodology_version:'v7.3',responses:[{model_id:'m1',week_start:week,status:'ok',response_text:'경복궁에서 사진',entities:[{name:'경복궁',role:'answer'}],citations:[]},{model_id:'m2',week_start:week,status:'ok',response_text:'남산서울타워 전망',entities:[{name:'남산서울타워'}],citations:[]}]};
  const r=normalizeRecord(raw,QUESTIONS[0],week),data=summary({...merge(archive,[r]),measurementWeeks:['2026-12-20',week]});
- const {element:e,clickData}=await setup({version:'0.2.0',status:'live',...data});
+ const {element:e,clickData}=await setup({version:'0.3.0',status:'live',...data});
  assert.match(e('status').textContent,/직접 수집 완료/);assert.match(e('finding').innerHTML,/실제 AI 답변 2건 중/);
  assert.match(e('guide').innerHTML,/측정 주별 실제 언급 기록/);assert.match(e('guide').innerHTML,/미수집/);
  e('loadMap').onclick();assert.match(e('mapPanel').innerHTML,/openstreetmap.org\/export\/embed/);
- clickData({select:'banpo'});assert.match(e('guide').innerHTML,/0\/2건/);assert.equal(e('saveShot').disabled,true);
+ clickData({select:'banpo'});assert.match(e('guide').innerHTML,/0\/2건/);assert.doesNotMatch(e('guide').innerHTML,/id="saveShot"/);
 });
 test('question deep link has its preset question and independent site route loads correct city',async()=>{
  const {element:e}=await setup(reference,readFileSync('dist/questions/'+QUESTIONS[1].slug+'/index.html','utf8'));assert.equal(e('question').value,QUESTIONS[1].slug);
  const p=await setup(reference,readFileSync('dist/places/seongsan/index.html','utf8'));assert.equal(p.element('city').value,'제주');assert.match(p.element('guide').innerHTML,/성산일출봉/);
+});
+
+test('new API responses and historical selection change displayed recommendations',async()=>{
+ const latest=measured(['남산서울타워','좌표 미확인 장소']),old=measured(['경복궁'],'2026-12-20');
+ const {element:e}=await setup(payload([latest,old]));
+ assert.match(e('results').innerHTML,/남산서울타워/);assert.doesNotMatch(e('results').innerHTML,/광화문/);
+ assert.match(e('apiEvidence').innerHTML,/좌표 미확인 장소/);
+ e('measurementWeek').value='2026-12-20';e('measurementWeek').handlers.change();
+ assert.match(e('results').innerHTML,/광화문/);assert.doesNotMatch(e('results').innerHTML,/남산서울타워/);
+ assert.match(e('resultSub').textContent,/2026-12-20/);
 });

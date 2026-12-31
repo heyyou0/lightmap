@@ -1,6 +1,12 @@
 name: Refresh measured GenRank data
 on:
   workflow_dispatch:
+    inputs:
+      max_questions:
+        description: "Maximum dated question calls (3 for latest week, up to 78 for history)"
+        default: "12"
+        required: true
+        type: string
   schedule:
     - cron: '17 0 * * 1-6'
 permissions:
@@ -20,7 +26,7 @@ jobs:
       - name: Validate and collect completed national questions
         env:
           GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
-          LIGHTMAP_MAX_CALLS: '24'
+          LIGHTMAP_MAX_CALLS: ${{ inputs.max_questions || '24' }}
         run: npm run refresh
       - run: npm test
       - run: npm run build

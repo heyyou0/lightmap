@@ -1,4 +1,4 @@
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 export const QUESTIONS = [
  {slug:'travel-attractions-best-general',title:'국내 관광 명소 추천해 줘'},
  {slug:'travel-attractions-best-general-3',title:'야경 예쁜 명소 어디야?'},
@@ -20,14 +20,6 @@ export const CATALOG = [
  {id:'daereungwon',city:'경주',name:'대릉원 황남대총',entity:'대릉원',aliases:['대릉원','경주 대릉원','황남대총','대릉원 황남대총','경주 대릉원 황남대총'],point:'황남대총 남동쪽 공개 사진 위치',camera:[35.838167,129.212444],target:[35.83895,129.21193],targetName:'황남대총 중심',targetSource:'https://mapcarta.com/W382249596',photo:photo('Hwangnamdaechong Tomb.jpg','Bernard Gagnon','CC0 1.0',cc0,'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Hwangnamdaechong_Tomb.jpg/960px-Hwangnamdaechong_Tomb.jpg'),note:'대릉원 추천과 그 안의 황남대총 촬영 사례를 연결했습니다. 고분 및 잔디 보호 구역이 아닌 허용된 보행로를 이용하세요.',tags:['문화유산','고분']}
 
 ];
-// Public reference evidence (not a credentialed API pull). Different dates never aggregated.
-export const PUBLIC_REFERENCE = [
- ['gwanghwamun',0,9,24,'2026-12-27'], ['gwanghwamun',2,7,24,'2026-12-27'],
- ['nseoul',1,17,24,'2026-12-27'],['nseoul',2,13,24,'2026-12-27'],
- ['banpo',1,7,24,'2026-12-27'],['ddp',1,5,24,'2026-12-27'],
- ['gwangan',1,10,24,'2026-12-27'],['wolji',1,8,24,'2026-12-27'],
- ['cheomseongdae',0,7,24,'2026-12-13'],['haedong',0,3,24,'2026-12-27'],['seongsan',0,14,24,'2026-12-27'],['daereungwon',0,13,24,'2026-12-27']
-].map(([id,q,mentions,trials,week])=>({id,slug:QUESTIONS[q].slug,title:QUESTIONS[q].title,url:id==='haedong'?'https://www.genrank.com/ko-kr/e/%ED%95%B4%EB%8F%99-%EC%9A%A9%EA%B6%81%EC%82%AC':id==='cheomseongdae'?'https://www.genrank.com/ko-kr/e/%EC%B2%A8%EC%84%B1%EB%8C%80':QUESTIONS[q].url,mentions,trials,week,kind:'public_reference'}));
 export const normalizedName = s => typeof s==='string'?s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,''):'';
 const aliasMap=new Map(CATALOG.flatMap(s=>s.aliases.map(a=>[normalizedName(a),s.id])));
 export const matchSite = name=>aliasMap.get(normalizedName(name))||null;
