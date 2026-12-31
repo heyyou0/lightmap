@@ -70,7 +70,7 @@ export function plan(site,date,mode,start=0,end=1439){
 export function itinerary(items,transfer=30,visit=15){
  // Guaranteed chosen intervals respect user's buffer; not an actual routing engine.
  // DP over minute-index time windows and bitset of unique locations, capped at seven locations.
- const chosen=items.slice(0,7);
+ const chosen=items.filter(p=>p.available.length).slice(0,7);
  let states=[{end:0,mask:0,path:[],score:0}];
  for(let step=0;step<chosen.length;step++){
   const next=new Map();
@@ -90,4 +90,26 @@ export function itinerary(items,transfer=30,visit=15){
   states=[...next.values()];
  }
  return states.sort((a,b)=>b.path.length-a.path.length||b.score-a.score||a.end-b.end)[0]?.path||[];
+}
+
+// Search every possible start minute at the same duration for an actually
+// schedulable single-city itinerary (under user's fixed transfer buffer).
+// A candidate which fits for 5 minutes is not necessarily a 15-minute visit.
+export function optimizeVisitWindow(plans,start,end,transfer=30,visit=15){
+ if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>1439||end-start<4||!Number.isInteger(transfer)||transfer<0||!Number.isInteger(visit)||visit<1)throw Error('INVALID_VISIT_WINDOW');
+ const duration=end-start;
+ const routesAt=t=>itinerary(plans.map(p=>({...p,available:p.windows.flatMap(w=>{
+  const a=Math.max(w.start,t),b=Math.min(w.end,t+duration);
+  return b-a>=visit?[{start:a,end:b,best:w.best}]:[];
+ })})),transfer,visit);
+ const current={start,end,path:routesAt(start)};
+ let best=current;
+ for(let t=0;t+duration<=1439;t++){
+  if(t===start)continue;
+  const countBound=plans.filter(p=>p.windows.some(w=>Math.min(w.end,t+duration)-Math.max(w.start,t)>=visit)).length;
+  if(countBound<best.path.length||countBound===best.path.length&&Math.abs(t-start)>=Math.abs(best.start-start))continue;
+  const path=routesAt(t);
+  if(path.length>best.path.length||path.length===best.path.length&&Math.abs(t-start)<Math.abs(best.start-start))best={start:t,end:t+duration,path};
+ }
+ return {current,best,shift:best.start-start};
 }

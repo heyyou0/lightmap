@@ -21,3 +21,12 @@ export function directionStyle(view,sun){
  if(delta>=145)return {kind:'front',name:'순광',angle,delta,note:'카메라 뒤쪽에서 빛이 들어와 앞면이 고르게 밝아질 수 있습니다.'};
  return {kind:'side',name:'측면·사선 빛',angle,delta,note:'빛이 비스듬히 닿아 면마다 밝기와 그림자가 달라집니다.'};
 }
+
+// External Google Maps Directions opens a real route calculation; the local
+// optimizer deliberately uses an explicit user transfer buffer instead.
+export function directionsURL(sites){
+ if(sites.length<2)return googleMapURL(sites[0]);
+ const p=new URLSearchParams({api:'1',origin:sites[0].camera.join(','),destination:sites.at(-1).camera.join(',')});
+ if(sites.length>2)p.set('waypoints',sites.slice(1,-1).map(s=>s.camera.join(',')).join('|'));
+ return 'https://www.google.com/maps/dir/?'+p;
+}

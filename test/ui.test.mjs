@@ -94,3 +94,14 @@ test('map-first layout has correct menu order and selected point opens real road
  assert.match(e('results').innerHTML,/data-map-select="lotte"/);
  clickData({mapSelect:'lotte'});assert.match(e('mapPreview').innerHTML,/롯데월드타워/);assert.match(e('mapPreview').innerHTML,/map_action=pano/);assert.match(e('mapPreview').innerHTML,/link\/roadview/);assert.match(e('guide').innerHTML,/공개 사진의 방향 근거/);assert.match(e('guide').innerHTML,/lightPreview/);
 });
+
+test('new decision panel uses actual answer evidence, route, weekly filtering and recent plan',async()=>{
+ const r=measured(['동대문디자인플라자','경복궁','남산서울타워','반포대교','롯데월드타워']),old=measured(['경복궁'],'2026-12-20');
+ const {element:e,clickData,storage}=await setup(payload([r,old]));
+ assert.match(e('routeInsight').innerHTML,/실제 답변 사례/);assert.match(e('routeInsight').innerHTML,/같은 체류 시간/);
+ assert.match(e('routeInsight').innerHTML,/전체 경로 지도/);assert.match(e('weeklyOpportunity').innerHTML,/과거 AI 답변/);
+ e('saveBestRoute').onclick();assert.ok(JSON.parse(storage.get('lightmap-shots-v1')).length>0);assert.match(e('schedule').innerHTML,/달력 파일 저장/);
+ clickData({week:'2026-12-20'});assert.equal(e('measurementWeek').value,'2026-12-20');assert.match(e('resultSub').textContent,/2026-12-20/);
+ clickData({preset:'sunset'});assert.equal(e('date').value,'2027-01-01');assert.match(e('resultTitle').textContent,/노을/);assert.ok(storage.get('lightmap-recent-plan-v1'));
+ e('restorePlan').onclick();assert.match(e('resultTitle').textContent,/노을/);
+});

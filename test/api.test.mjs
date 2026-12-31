@@ -50,3 +50,17 @@ test('KV diagnostics distinguish binding, read and write failures while preservi
   }
  }finally{globalThis.fetch=original}
 });
+
+test('production handler revalidates the latest measured question even if it is already archived',async()=>{
+ const original=globalThis.fetch,edition='2099-01-04',calls=[];
+ const responses=QUESTIONS.map(q=>({slug:q.slug,week:edition,fetchedAt:'2026-01-01T00:00:00Z',responses:[{model:'old',status:'ok',names:['경복궁'],text:'경복궁 사진',citations:[]}]}));
+ const kvStore=new Map([['archive',{schema:1,source:'genrank_api_v2',records:responses}]]);
+ const env={GENRANK_API_KEY:'test-only',LIGHTMAP_DATA:{get:async k=>kvStore.get(k)??null,put:async(k,v)=>kvStore.set(k,JSON.parse(v))}};
+ try{
+  globalThis.fetch=async(url)=>{calls.push(url);if(url.includes('/runs?'))return Response.json({runs:[{status:'completed',week_start:edition,language:'ko',scope:'national'}]});const slug=new URL(url).pathname.split('/')[4];return Response.json({question:{slug},week_start:edition,responses:[{model_id:'new',week_start:edition,status:'ok',response_text:'남산서울타워 사진',entities:[{name:'남산서울타워'}]}]})};
+  const handler=(await import('../functions/api/data.js?revalidate')).onRequestGet;
+  const first=await(await handler({request,env})).json();assert.equal(first.status,'live');assert.equal(first.received,3);assert.equal(calls.length,4);
+  assert.ok(first.answers.filter(x=>x.week===edition).every(x=>x.model==='new'));assert.equal(first.storageStatus,'ready');
+  const second=await(await handler({request,env})).json();assert.equal(second.status,'cached');assert.equal(calls.length,4);
+ }finally{globalThis.fetch=original}
+});

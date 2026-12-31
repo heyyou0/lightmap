@@ -36,3 +36,11 @@ test('all verified photo locations have finite solar calculations',()=>{
  assert.equal(CATALOG.length,18);assert.equal(new Set(CATALOG.map(s=>s.id)).size,18);
  CATALOG.forEach(s=>{assert.ok(s.camera.every(Number.isFinite)&&(s.target?.every(Number.isFinite)||Number.isFinite(s.heading)));assert.ok(Number.isFinite(plan(s,'2026-12-31','front').view));assert.ok(s.photo.url.startsWith('https://commons.wikimedia.org/wiki/File:'))});
 });
+
+test('weekly counterfactual measures only region-connected real answers and separates missing',async()=>{
+ const {weeklyOpportunities,answerImpact}=await import('../src/insights.mjs');
+ const data={measurementWeeks:['2026-12-13','2026-12-20','2026-12-27'],editions:[{week:'2026-12-27',questions:[{slug:'q',collected:true}]},{week:'2026-12-13',questions:[{slug:'q',collected:true}]}],answers:[{week:'2026-12-27',slug:'q',ids:['a','b']},{week:'2026-12-27',slug:'q',ids:['b']},{week:'2026-12-27',slug:'q',ids:['outside']},{week:'2026-12-13',slug:'q',ids:['a']}]};
+ const rows=weeklyOpportunities(data,[{id:'a',best:{}},{id:'b',best:null}],'q');
+ assert.deepEqual(rows.map(x=>[x.week,x.feasible,x.mapped,x.rate]),[['2026-12-27',1,2,.5],['2026-12-20',0,0,null],['2026-12-13',1,1,1]]);
+ assert.equal(answerImpact(data.answers,['a','b'],['a']).filter(x=>!x.possible.length).length,1);
+});

@@ -32,3 +32,31 @@ export function weeklySeries(weekly,slug,weeks=[]){
  const dates=[...new Set([...weeks,...indexed.keys()])].sort().reverse();
  return dates.map(week=>{const r=indexed.get(week);return {week,record:r||null,rate:r&&r.trials>0?r.mentions/r.trials:null}});
 }
+
+// Reuse the user's date/light geometry across measurement editions; never treat a
+// missing or failed question as a measured zero. Denominator is question-answer
+// records mentioning >=1 verified viewpoint in this region, not all tourists.
+export function weeklyOpportunities(data,plans,slug='all'){
+ const regionIds=new Set(plans.map(p=>p.id)),eligible=new Set(plans.filter(p=>p.best).map(p=>p.id));
+ const weeks=[...new Set([...(data.measurementWeeks||[]),...(data.editions||[]).map(e=>e.week)])].sort().reverse();
+ return weeks.map(week=>{
+  const edition=(data.editions||[]).find(e=>e.week===week);
+  const questions=(edition?.questions||[]).filter(q=>slug==='all'||q.slug===slug);
+  const collected=questions.filter(q=>q.collected).length,expected=slug==='all'?(edition?.questions.length||3):1;
+  const rows=(data.answers||[]).filter(a=>a.week===week&&(slug==='all'||a.slug===slug));
+  const mapped=rows.filter(a=>a.ids.some(id=>regionIds.has(id)));
+  const observed=[...new Set(mapped.flatMap(a=>a.ids.filter(id=>regionIds.has(id))))];
+  const possible=observed.filter(id=>eligible.has(id));
+  const feasible=mapped.filter(a=>a.ids.some(id=>eligible.has(id)));
+  return {week,collected,expected,normal:rows.length,mapped:mapped.length,feasible:feasible.length,observed,possible,rate:mapped.length?feasible.length/mapped.length:null};
+ });
+}
+
+// Explicit, independently reproducible counterfactual: keep geometry and user
+// constraints fixed, change only the actual answers in each measured edition.
+export function answerImpact(answers,regionIds,eligibleIds){
+ const region=new Set(regionIds),eligible=new Set(eligibleIds);
+ return answers.filter(a=>a.ids.some(id=>region.has(id))).map(a=>({
+  ...a,matched:a.ids.filter(id=>region.has(id)),possible:a.ids.filter(id=>eligible.has(id))
+ }));
+}

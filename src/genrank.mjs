@@ -63,7 +63,7 @@ export function summary(archive){
   }
   return {id:s.id,evidence,weekly,claims:claims.sort((a,b)=>b.week.localeCompare(a.week))};
  });
- const answers=records.flatMap(r=>r.responses.filter(x=>x.status==='ok').map(x=>({week:r.week,slug:r.slug,model:x.model,names:x.names,ids:[...new Set(x.names.map(matchSite).filter(Boolean))]})));
+ const answers=records.flatMap(r=>r.responses.filter(x=>x.status==='ok').map(x=>({week:r.week,slug:r.slug,model:x.model,methodology:r.methodology,names:x.names,ids:[...new Set(x.names.map(matchSite).filter(Boolean))]})));
  const editions=[...new Set(records.map(r=>r.week))].sort().reverse().map(week=>({week,questions:QUESTIONS.map(q=>{const r=records.find(r=>r.week===week&&r.slug===q.slug);return {slug:q.slug,collected:!!r,ok:r?.responses.filter(x=>x.status==='ok').length??null,empty:r?.responses.filter(x=>x.status==='empty').length??null,failed:r?.responses.filter(x=>x.status==='failed').length??null}})}));
  return {source:'genrank_api_v2',latest,answers,editions,unavailable:archive.unavailable||[],measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...records.map(r=>r.week)])].sort(),latestFetchedAt:records.filter(r=>r.week===latest).map(r=>r.fetchedAt).sort().at(-1),historyWeeks:new Set(records.map(r=>r.week)).size,records:records.length,sites};
 }

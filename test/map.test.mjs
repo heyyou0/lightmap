@@ -13,3 +13,8 @@ test('published direction data is used without fabricating a target distance',()
 test('light diagram correctly distinguishes front, side, back, blue and night',()=>{
  assert.equal(directionStyle(0,{az:180,alt:20}).kind,'front');assert.equal(directionStyle(0,{az:90,alt:20}).kind,'side');assert.equal(directionStyle(0,{az:0,alt:5}).kind,'back');assert.equal(directionStyle(0,{az:90,alt:-5}).kind,'blue');assert.equal(directionStyle(0,{az:0,alt:-20}).kind,'night');
 });
+
+test('directions URL contains original verified coordinates in visit order',async()=>{
+ const {directionsURL}=await import('../src/map.mjs');const sites=CATALOG.slice(0,4),p=new URL(directionsURL(sites));
+ assert.equal(p.pathname,'/maps/dir/');assert.equal(p.searchParams.get('origin'),sites[0].camera.join(','));assert.equal(p.searchParams.get('destination'),sites[3].camera.join(','));assert.equal(p.searchParams.get('waypoints'),sites.slice(1,3).map(s=>s.camera.join(',')).join('|'));
+});
