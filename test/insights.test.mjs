@@ -29,10 +29,10 @@ test('question scope uses only matching question/edition and leaves public estim
  assert.deepEqual(scopedEvidence({latest:d.latest,sites:d.sites},'all').answers,[]);
 });
 test('winter Seoul example: actual geometry changes available candidates 1 → 3',()=>{
- const ps=CATALOG.filter(s=>s.city==='서울').map(s=>plan(s,'2026-12-31','front',840,990)),x=optimizeWindow(ps,840,990);
+ const ps=CATALOG.filter(s=>['gwanghwamun','nseoul','banpo','ddp'].includes(s.id)).map(s=>plan(s,'2026-12-31','front',840,990)),x=optimizeWindow(ps,840,990);
  assert.equal(x.current.count,1);assert.equal(x.best.count,3);assert.equal(x.shift,-126);assert.deepEqual(x.gained,['nseoul','banpo']);
 });
 test('all verified photo locations have finite solar calculations',()=>{
- assert.equal(CATALOG.length,10);assert.equal(new Set(CATALOG.map(s=>s.id)).size,10);
- CATALOG.forEach(s=>{assert.ok(s.camera.every(Number.isFinite)&&s.target.every(Number.isFinite));assert.ok(Number.isFinite(plan(s,'2026-12-31','front').view));assert.ok(s.photo.url.startsWith('https://commons.wikimedia.org/wiki/File:'))});
+ assert.equal(CATALOG.length,18);assert.equal(new Set(CATALOG.map(s=>s.id)).size,18);
+ CATALOG.forEach(s=>{assert.ok(s.camera.every(Number.isFinite)&&(s.target?.every(Number.isFinite)||Number.isFinite(s.heading)));assert.ok(Number.isFinite(plan(s,'2026-12-31','front').view));assert.ok(s.photo.url.startsWith('https://commons.wikimedia.org/wiki/File:'))});
 });

@@ -29,3 +29,24 @@ test('runtime actual request path, auth, no-key and failed response, cache and c
   assert.ok(!JSON.stringify(live).includes('test-only'));
  }finally{globalThis.fetch=original;}
 });
+
+test('KV diagnostics distinguish binding, read and write failures while preserving real API data',async()=>{
+ const original=globalThis.fetch;const edition='2099-01-04';
+ try{
+  globalThis.fetch=async(url)=>{
+   if(url.includes('/runs?'))return Response.json({runs:[{status:'completed',week_start:edition,scope:'national',language:'ko'}]});
+   const slug=new URL(url).pathname.split('/')[4];return Response.json({question:{slug},week_start:edition,responses:[{model_id:'test',week_start:edition,status:'ok',response_text:'경복궁 사진',entities:[{name:'경복궁'}]}]});
+  };
+  for(const [name,binding,expected] of [
+   ['absent',undefined,'unbound'],
+   ['invalid','namespace-name','invalid_binding'],
+   ['read',{get(){throw Error('read')},put(){throw Error('must not write')}},'read_error'],
+   ['write',{get:async()=>null,put(){throw Error('write')}},'write_error'],
+   ['ready',{get:async()=>null,put:async()=>{}},'ready']
+  ]){
+   const handler=(await import('../functions/api/data.js?storage='+name)).onRequestGet;
+   const response=await (await handler({request,env:{GENRANK_API_KEY:'test-only',LIGHTMAP_DATA:binding}})).json();
+   assert.equal(response.status,'live');assert.equal(response.storageStatus,expected);assert.equal(response.latest,edition);assert.equal(response.records,archived.records.length+QUESTIONS.length);
+  }
+ }finally{globalThis.fetch=original}
+});

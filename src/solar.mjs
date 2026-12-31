@@ -49,7 +49,7 @@ export function evaluate(mode,sun,view){
 }
 export function plan(site,date,mode,start=0,end=1439){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(localDate(date).getTime())||!MODES[mode]||start<0||end>1439||start>end)throw Error('INVALID_INPUT');
- const view=bearing(site.camera,site.target),samples=[],windows=[];
+ const view=Number.isFinite(site.heading)?norm(site.heading):bearing(site.camera,site.target),samples=[],windows=[];
  let window=null;
  for(let minute=0;minute<=1439;minute++){
   const sun=solar(localDate(date,minute),...site.camera),ev=evaluate(mode,sun,view);
@@ -65,7 +65,7 @@ export function plan(site,date,mode,start=0,end=1439){
  }).sort((a,b)=>b.best.score-a.best.score||a.start-b.start);
  const best=available[0]||null;
  const possible=windows.slice().sort((a,b)=>Math.min(Math.abs(a.start-end),Math.abs(a.end-start))-Math.min(Math.abs(b.start-end),Math.abs(b.end-start)))[0]||null;
- return {id:site.id,mode,date,view,distance:distance(site.camera,site.target),available,windows,best,possible,samples};
+ return {id:site.id,mode,date,view,distance:site.target?distance(site.camera,site.target):null,available,windows,best,possible,samples};
 }
 export function itinerary(items,transfer=30,visit=15){
  // Guaranteed chosen intervals respect user's buffer; not an actual routing engine.

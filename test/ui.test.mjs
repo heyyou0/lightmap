@@ -88,3 +88,9 @@ test('unavailable historical question is not a zero or a rendering failure',asyn
  const {element:e}=await setup({version:VERSION,status:'cached',...summary(a)});
  assert.match(e('apiEvidence').innerHTML,/API 미제공/);
 });
+test('map-first layout has correct menu order and selected point opens real roadview links',async()=>{
+ const {element:e,clickData}=await setup(payload([measured(['롯데월드타워','북촌 한옥마을','경복궁'])]));
+ assert.ok(html.indexOf('id="planSection"')<html.indexOf('id="resultSection"')&&html.indexOf('id="dataSection"')<html.indexOf('id="savedSection"'));
+ assert.match(e('results').innerHTML,/data-map-select="lotte"/);
+ clickData({mapSelect:'lotte'});assert.match(e('mapPreview').innerHTML,/롯데월드타워/);assert.match(e('mapPreview').innerHTML,/map_action=pano/);assert.match(e('mapPreview').innerHTML,/link\/roadview/);assert.match(e('guide').innerHTML,/공개 사진의 방향 근거/);assert.match(e('guide').innerHTML,/lightPreview/);
+});
