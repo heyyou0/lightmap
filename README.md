@@ -2,7 +2,7 @@
 
 **AI가 추천한 관광지 중, 내가 원하는 사진을 찍을 수 있는 위치·시간·방향을 역탐색하는 서비스.** RankRipple과 별개의 새 프로젝트다.
 
-## 현재 개발 범위 / v0.3.0
+## 현재 개발 범위 / v0.4.0
 - 서울·부산·경주·제주 10개 촬영 사례. Wikimedia Commons의 공개 사진에 기록된 카메라 좌표와 별도로 확인한 피사체 중심 좌표를 연결했다. 사진은 960px 썸네일로 저장하며, 원본·작가·라이선스 링크는 개별 가이드에 제공한다.
 - 순광, 측광, 노을·역광, 블루아워 유형과 가능한 날짜·시간에 맞는 장소 역탐색. 진북 기준 각도, 일별 태양 고도 그래프와 스크러버, OpenStreetMap 실제 지도(클릭 후 로드), 카카오맵 목적지 길찾기, 시간별 Open-Meteo 예보 조회.
 - **시간 재설계:** 선택한 여행 시간의 길이를 고정하고 가능한 시작 시각 전체(1분 단위)를 탐색한다. 검토된 촬영 지점 수를 최대화하고 동률이면 실제 AI 응답의 포함 건수, 시간 이동량 최소화 순으로 결정한다. 선택한 시간과 대안의 후보 수·추가/제외 장소 및 질문별 실제 AI 답변 수를 보여 준다. 각 지점 최소 5개 연속 1분 관측을 기준으로 삼으며 동시에 모두 방문 가능하다는 뜻은 아니다.
@@ -42,7 +42,7 @@ Cloudflare Pages Function은 서버에서 최신 완료 주의 개별 응답을 
 1. Workers & Pages → Pages → GitHub 저장소 `heyyou0/lightmap` 연결. 기존 RankRipple 프로젝트는 수정하지 않는다.
 2. Project name: `lightmap` (이미 사용 중인 이름이면 `lightmap-kr` 등 가용 이름 사용), Production branch: `main`, Framework: None.
 3. Build command: `npm run build`, output: `dist`, root: 비워둠. Node 24 권장. Pages Functions는 저장소 루트의 `functions` 디렉터리를 사용한다. 빌드할 때 실제 `data/archive.json`에서 `data/archive.generated.mjs`를 자동 생성해 Cloudflare의 구형 Wrangler 3 번들러와도 호환한다. 생성 파일은 커밋하지 않는다.
-4. 프로젝트 Settings → Variables and Secrets → Production Secret: `GENRANK_API_KEY`. 키는 사용자 본인이 입력하고 GitHub 코드나 채팅으로 공유하지 않는다. 환경 변수 `LIGHTMAP_URL`에 실제 Pages 도메인(마지막 슬래시 없이)을 선택 설정하면 canonical과 sitemap가 생성된다.
+4. 프로젝트 Settings → Variables and Secrets → Production Secret: `GENRANK_API_KEY`. 키는 사용자 본인이 입력하고 GitHub 코드나 채팅으로 공유하지 않는다. 현재 공개 주소는 https://lightmap-6t4.pages.dev/ 이다. 환경 변수 `LIGHTMAP_URL`은 실제 Pages 도메인(마지막 슬래시 없이)으로 설정하며 canonical·sitemap·공유 이미지를 생성한다. 화면 사진은 항상 현재 사이트의 /assets/ 경로로 제공된다.
 5. (권장) Cloudflare KV namespace를 새로 만들고 같은 Pages 프로젝트에 binding name `LIGHTMAP_DATA`로 연결. 영구 응답 및 전역 최신 확인 캐시를 사용한다. KV를 설정하지 않아도 Pages edge cache와 GitHub 보존본을 사용할 수 있으나 에지 캐시에는 지역별 차이가 있을 수 있다.
 6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 첫 확인은 max_questions=3(최신 주), 이후 최대 78까지 선택해 과거 주를 수집한다. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다. 완료 주 목록에 있어도 질문별 API가 404를 반환하면 실제 응답 없음(미제공)으로 기록하고 7일 뒤 재확인하며, 언급률 0으로 집계하지 않는다. 수집 자료는 Actions artifact로 7일간 보관하고 main이 업데이트됐을 때 rebase 후 다시 push한다.
 7. 배포 후 `/api/data`에서 version, status(live/cached), source(genrank_api_v2), historyWeeks, records, latest를 확인한다. `/release.json`은 정적 빌드 시점의 자료를 나타낸다. 최초 검토 시 키 미설정 상태라면 재제출하지 않는다.

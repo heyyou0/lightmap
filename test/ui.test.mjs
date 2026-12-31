@@ -1,12 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {runInNewContext} from 'node:vm';
-import {summary,merge,normalizeRecord} from '../src/genrank.mjs';import {QUESTIONS} from '../src/catalog.mjs';
+import {summary,merge,normalizeRecord} from '../src/genrank.mjs';import {QUESTIONS,CATALOG,VERSION} from '../src/catalog.mjs';
 // Executes the actual bundled JS with an instrumented DOM and canvas stub. This is
 // a behavioral integration smoke test, not a headless browser or layout screenshot.
-execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'ignore'});
+execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'ignore',env:{...process.env,LIGHTMAP_URL:'https://lightmap.pages.dev'}});
 const html=readFileSync('dist/index.html','utf8'),script=html.match(/<script>([\s\S]*)<\/script>/)[1],week='2026-12-27';
 const archive={schema:1,source:'genrank_api_v2',records:[]};
-const reference={version:'0.3.0',status:'not_configured',...summary(archive)};
+const reference={version:VERSION,status:'not_configured',...summary(archive)};
 const ctx2d=new Proxy({}, {get:()=>()=>{},set:()=>true});
 class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-31T03:00:00Z']))}}
 async function setup(response=reference,page=html){
@@ -28,7 +28,7 @@ async function setup(response=reference,page=html){
 }
 // Synthetic API-shaped payloads only in test code, never shipped in archive.
 const measured=(names,w=week,qi=0)=>normalizeRecord({question:{slug:QUESTIONS[qi].slug},week_start:w,responses:names.map((name,i)=>({model_id:'test'+i,week_start:w,status:'ok',response_text:name+' 사진',entities:[{name,role:'answer'}],citations:[]}))},QUESTIONS[qi],w);
-const payload=(records)=>({version:'0.3.0',status:'live',...summary(merge(archive,records))});
+const payload=(records)=>({version:VERSION,status:'live',...summary(merge(archive,records))});
 test('UI no key: no recommendation, fabricated count or schedule',async()=>{
  const {element:e}=await setup();
  assert.match(e('status').textContent,/미설정/);assert.match(e('resultSub').textContent,/실제 API 응답/);
@@ -47,7 +47,7 @@ test('UI actual-schema fixture, apply shift, save auto route, filter question an
 test('UI API response renders actual answer count, weekly no-mention and map action',async()=>{
  const raw={question:{slug:QUESTIONS[0].slug},week_start:week,methodology_version:'v7.3',responses:[{model_id:'m1',week_start:week,status:'ok',response_text:'경복궁에서 사진',entities:[{name:'경복궁',role:'answer'}],citations:[]},{model_id:'m2',week_start:week,status:'ok',response_text:'남산서울타워 전망',entities:[{name:'남산서울타워'}],citations:[]}]};
  const r=normalizeRecord(raw,QUESTIONS[0],week),data=summary({...merge(archive,[r]),measurementWeeks:['2026-12-20',week]});
- const {element:e,clickData}=await setup({version:'0.3.0',status:'live',...data});
+ const {element:e,clickData}=await setup({version:VERSION,status:'live',...data});
  assert.match(e('status').textContent,/직접 수집 완료/);assert.match(e('finding').innerHTML,/실제 AI 답변 2건 중/);
  assert.match(e('guide').innerHTML,/측정 주별 실제 언급 기록/);assert.match(e('guide').innerHTML,/미수집/);
  e('loadMap').onclick();assert.match(e('mapPanel').innerHTML,/openstreetmap.org\/export\/embed/);
@@ -66,4 +66,25 @@ test('new API responses and historical selection change displayed recommendation
  e('measurementWeek').value='2026-12-20';e('measurementWeek').handlers.change();
  assert.match(e('results').innerHTML,/광화문/);assert.doesNotMatch(e('results').innerHTML,/남산서울타워/);
  assert.match(e('resultSub').textContent,/2026-12-20/);
+});
+
+test('all photo files are bundled with origin-relative paths and real public metadata',()=>{
+ const pages=['dist/index.html',...CATALOG.map(s=>'dist/places/'+s.id+'/index.html'),...QUESTIONS.map(q=>'dist/questions/'+q.slug+'/index.html')];
+ for(const path of pages){
+  const page=readFileSync(path,'utf8');
+  assert.doesNotMatch(page,/https:\/\/lightmap\.pages\.dev/);
+  assert.match(page,/property="og:image" content="https:\/\/lightmap-6t4\.pages\.dev\/assets\/[^"]+\.jpg"/);
+  assert.match(page,/rel="canonical" href="https:\/\/lightmap-6t4\.pages\.dev\//);
+  for(const s of CATALOG)assert.ok(page.includes('/assets/'+s.id+'.jpg'));
+  for(const m of page.split('<script>')[0].matchAll(/<img[^>]+src="([^"]+)"/g))assert.match(m[1],/^\/assets\/[a-z]+\.jpg$/);
+ }
+ for(const s of CATALOG){const b=readFileSync('dist/assets/'+s.id+'.jpg');assert.equal(b[0],255);assert.equal(b[1],216)}
+ assert.match(readFileSync('dist/sitemap.xml','utf8'),/https:\/\/lightmap-6t4\.pages\.dev/);
+ assert.match(readFileSync('preview.html','utf8'),/src="data:image\/jpeg;base64,/);
+});
+test('unavailable historical question is not a zero or a rendering failure',async()=>{
+ const r=measured(['경복궁'],'2026-12-20');
+ const a=merge(archive,[r]);a.unavailable=[{week:'2026-12-20',slug:QUESTIONS[1].slug}];a.measurementWeeks=['2026-12-20'];
+ const {element:e}=await setup({version:VERSION,status:'cached',...summary(a)});
+ assert.match(e('apiEvidence').innerHTML,/API 미제공/);
 });
