@@ -1,0 +1,51 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {runInNewContext} from 'node:vm';
+import {summary,merge,normalizeRecord} from '../src/genrank.mjs';import {QUESTIONS} from '../src/catalog.mjs';
+// Executes the actual bundled JS with an instrumented DOM and canvas stub. This is
+// a behavioral integration smoke test, not a headless browser or layout screenshot.
+execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'ignore'});
+const html=readFileSync('dist/index.html','utf8'),script=html.match(/<script>([\s\S]*)<\/script>/)[1],week='2026-12-27';
+const archive={schema:1,source:'genrank_api_v2',records:[]};
+const reference={version:'0.2.0',status:'not_configured',...summary(archive)};
+const ctx2d=new Proxy({}, {get:()=>()=>{},set:()=>true});
+class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-31T03:00:00Z']))}}
+async function setup(response=reference,page=html){
+ const registry=new Map(),listeners=new Map(),storage=new Map(),errors=[];
+ class Element{
+  constructor(id='',attrs=''){this.id=id;this.attrs=attrs;this.value=attrs.match(/value="([^"]*)"/)?.[1]||'';this.disabled=/\bdisabled\b/.test(attrs);this.textContent='';this.className='';this.style={};this.handlers={};this.children=[];this._html='';}
+  set innerHTML(value){this._html=value;for(const id of this.children)registry.delete(id);this.children=[];for(const m of value.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)){registry.set(m[1],new Element(m[1],m[0]));this.children.push(m[1]);}}
+  get innerHTML(){return this._html}
+  addEventListener(type,fn){this.handlers[type]=fn} dispatchEvent(e){this.handlers[e.type]?.(e)} scrollIntoView(){} getContext(){return ctx2d} click(){this.onclick?.()}
+ }
+ for(const m of page.split('<script>')[0].matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g))registry.set(m[1],new Element(m[1],m[0]));
+ const document={getElementById:id=>registry.get(id)||null,addEventListener:(event,fn)=>listeners.set(event,fn),createElement:()=>new Element()};
+ const state={document,Date:FixedDate,Intl,URL,URLSearchParams,Blob,Event,AbortSignal,console,devicePixelRatio:1,location:{protocol:'https:'},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},setTimeout,fetch:async u=>{if(String(u)==='/api/data')return Response.json(response);return new Response(null,{status:503})}};
+ const element=id=>{const e=registry.get(id);assert.ok(e,'Missing element: '+id);return e};
+ const clickData=dataset=>listeners.get('click')({target:{closest:()=>({dataset})},preventDefault(){}}),submit=()=>element('searchForm').handlers.submit({preventDefault(){}});
+ runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1],state,{timeout:5000});
+ await new Promise(r=>setImmediate(r));
+ return {element,clickData,submit,storage,errors};
+}
+test('UI reference boot, apply shift, save auto route, filter question and regions, validate invalid input',async()=>{
+ const {element:e,clickData,submit,storage}=await setup();
+ assert.match(e('status').textContent,/미설정/);assert.match(e('resultSub').textContent,/1곳 \/ 관측 후보 4곳/);
+ assert.match(e('optimization').innerHTML,/11:54–14:24/);assert.match(e('optimization').innerHTML,/\+2/);
+ clickData({applyStart:'714',applyEnd:'864'});assert.equal(e('start').value,'11:54');assert.equal(e('end').value,'14:24');assert.match(e('resultSub').textContent,/3곳/);
+ e('autoPlan').onclick();assert.match(e('autoSuggestion').innerHTML,/방문 순서/);e('saveAuto').onclick();assert.ok(JSON.parse(storage.get('lightmap-shots-v1')).length>0);e('makePlan').onclick();assert.match(e('schedule').innerHTML,/달력 파일 저장/);
+ e('city').value='제주';e('city').handlers.change();assert.match(e('results').innerHTML,/성산일출봉/);assert.doesNotMatch(e('results').innerHTML,/남산서울타워/);
+ e('question').value=QUESTIONS[1].slug;e('question').handlers.change();assert.match(e('optimization').innerHTML,/관측된 촬영 지점이 없습니다/);
+ e('end').value='01:00';submit();assert.match(e('fieldError').textContent,/확인/);
+});
+test('UI API response renders actual answer count, weekly no-mention and map action',async()=>{
+ const raw={question:{slug:QUESTIONS[0].slug},week_start:week,methodology_version:'v7.3',responses:[{model_id:'m1',week_start:week,status:'ok',response_text:'경복궁에서 사진',entities:[{name:'경복궁',role:'answer'}],citations:[]},{model_id:'m2',week_start:week,status:'ok',response_text:'남산서울타워 전망',entities:[{name:'남산서울타워'}],citations:[]}]};
+ const r=normalizeRecord(raw,QUESTIONS[0],week),data=summary({...merge(archive,[r]),measurementWeeks:['2026-12-20',week]});
+ const {element:e,clickData}=await setup({version:'0.2.0',status:'live',...data});
+ assert.match(e('status').textContent,/직접 수집 완료/);assert.match(e('finding').innerHTML,/실제 AI 답변 2건 중/);
+ assert.match(e('guide').innerHTML,/측정 주별 실제 언급 기록/);assert.match(e('guide').innerHTML,/미수집/);
+ e('loadMap').onclick();assert.match(e('mapPanel').innerHTML,/openstreetmap.org\/export\/embed/);
+ clickData({select:'banpo'});assert.match(e('guide').innerHTML,/0\/2건/);assert.equal(e('saveShot').disabled,true);
+});
+test('question deep link has its preset question and independent site route loads correct city',async()=>{
+ const {element:e}=await setup(reference,readFileSync('dist/questions/'+QUESTIONS[1].slug+'/index.html','utf8'));assert.equal(e('question').value,QUESTIONS[1].slug);
+ const p=await setup(reference,readFileSync('dist/places/seongsan/index.html','utf8'));assert.equal(p.element('city').value,'제주');assert.match(p.element('guide').innerHTML,/성산일출봉/);
+});

@@ -36,7 +36,7 @@ export function solar(date,lat,lon){
 export const MODES={
  front:{label:'선명한 순광',desc:'해가 카메라 뒤쪽에 있고 고도 10–55°',alt:[10,55],delta:[145,180],idealAlt:25,idealDelta:180,icon:'sun'},
  side:{label:'입체적인 측광',desc:'해가 피사체 옆쪽 65–115°에 있고 고도 8–45°',alt:[8,45],delta:[65,115],idealAlt:22,idealDelta:90,icon:'side'},
- silhouette:{label:'노을·역광',desc:'해가 피사체 방향 35° 이내, 고도 -0.8–12°',alt:[-0.8,12],delta:[0,35],idealAlt:4,idealDelta:0,icon:'sunset'},
+ silhouette:{label:'일출·노을 역광',desc:'해가 피사체 방향 35° 이내, 고도 -0.8–12°',alt:[-0.8,12],delta:[0,35],idealAlt:4,idealDelta:0,icon:'sunset'},
  blue:{label:'푸른빛 야경',desc:'시민박명 주변의 태양 고도 -8~-4° (조명 미검증)',alt:[-8,-4],delta:null,idealAlt:-6,idealDelta:null,icon:'moon'},
 };
 export const compassName=a=>['북','북동','동','남동','남','남서','서','북서'][Math.round(norm(a)/45)%8];

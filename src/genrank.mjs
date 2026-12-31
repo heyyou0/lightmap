@@ -7,6 +7,8 @@ export async function request(path,key,fetcher=fetch){
  if(typeof key!=='string'||!key.trim())throw Error('NOT_CONFIGURED');
  let res;try{res=await fetcher(BASE+path,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(15000)});}catch{throw Error('UPSTREAM_NETWORK')}
  if(!res.ok)throw Error('UPSTREAM_'+res.status);
+ // A stale run-status response cannot prove that a new edition is complete.
+ if(path.startsWith('/runs?')&&res.headers.get('X-GenRank-Stale'))throw Error('STALE_RUN_STATUS');
  try{return await res.json()}catch{throw Error('INVALID_JSON')}
 }
 export function completedWeeks(raw){
@@ -27,22 +29,22 @@ export function normalizeRecord(raw,q,expected){
  if(!responses.some(r=>r.status==='ok'))throw Error('NO_NORMAL_RESPONSES');
  return {slug:q.slug,week:expected,methodology:safeText(raw.methodology_version),fetchedAt:new Date().toISOString(),responses};
 }
-export const merge=(archive,records)=>{const m=new Map((archive?.records||[]).map(r=>[r.slug+':'+r.week,r]));for(const r of records)m.set(r.slug+':'+r.week,r);return {schema:1,source:'genrank_api_v2',updatedAt:new Date().toISOString(),records:[...m.values()].sort((a,b)=>a.week.localeCompare(b.week)||a.slug.localeCompare(b.slug))}};
+export const merge=(archive,records)=>{const m=new Map((archive?.records||[]).map(r=>[r.slug+':'+r.week,r]));for(const r of records)m.set(r.slug+':'+r.week,r);return {schema:1,source:'genrank_api_v2',updatedAt:new Date().toISOString(),measurementWeeks:archive?.measurementWeeks||[],records:[...m.values()].sort((a,b)=>a.week.localeCompare(b.week)||a.slug.localeCompare(b.slug))}};
 export async function readWeeks(key,fetcher=fetch){return completedWeeks(await request('/runs?language=ko&scope=national&weeks=26',key,fetcher))}
 export async function readRecord(q,week,key,fetcher=fetch){return normalizeRecord(await request('/questions/'+encodeURIComponent(q.slug)+'/results?language=ko&week='+week,key,fetcher),q,week)}
-export async function sync(archive,key,{limit=3,refreshLatest=true,fetcher=fetch}={}){
+export async function sync(archive,key,{limit=3,refreshLatest=true,latestOnly=false,fetcher=fetch}={}){
  const weeks=await readWeeks(key,fetcher);if(!weeks.length)throw Error('NO_COMPLETED_WEEKS');
  const present=new Set((archive.records||[]).map(r=>r.slug+':'+r.week));
- const tasks=weeks.flatMap(week=>QUESTIONS.map(q=>({week,q}))).filter(x=>!present.has(x.q.slug+':'+x.week)||refreshLatest&&x.week===weeks[0]);
+ const tasks=(latestOnly?weeks.slice(0,1):weeks).flatMap(week=>QUESTIONS.map(q=>({week,q}))).filter(x=>!present.has(x.q.slug+':'+x.week)||refreshLatest&&x.week===weeks[0]);
  const records=[],errors=[];
  for(const t of tasks.slice(0,limit)){try{records.push(await readRecord(t.q,t.week,key,fetcher))}catch(e){errors.push({slug:t.q.slug,week:t.week,code:e.message});if(/429/.test(e.message))break;}}
- const updated=merge(archive,records);
+ const updated={...merge(archive,records),measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...weeks])].sort()};
  return {archive:updated,weeks,errors,received:records.length,expected:weeks.length*QUESTIONS.length,covered:updated.records.filter(r=>weeks.includes(r.week)).length};
 }
 const escapeReg=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export function summary(archive){
  const records=archive.records||[];
- if(!records.length)return {source:'public_reference',latest:'2026-12-27',historyWeeks:0,records:0,sites:CATALOG.map(s=>({id:s.id,evidence:PUBLIC_REFERENCE.filter(e=>e.id===s.id),weekly:[],claims:[]}))};
+ if(!records.length)return {source:'public_reference',latest:'2026-12-27',historyWeeks:0,measurementWeeks:archive.measurementWeeks||[],records:0,sites:CATALOG.map(s=>({id:s.id,evidence:PUBLIC_REFERENCE.filter(e=>e.id===s.id),weekly:[],claims:[]}))};
  const latest=records.map(r=>r.week).sort().at(-1);
  const sites=CATALOG.map(s=>{
   const evidence=[],weekly=[],claims=[];
@@ -50,7 +52,7 @@ export function summary(archive){
    const q=QUESTIONS.find(q=>q.slug===r.slug);if(!q)continue;
    const ok=r.responses.filter(x=>x.status==='ok'),hit=ok.filter(x=>x.names.some(n=>matchSite(n)===s.id));
    if(hit.length&&r.week===latest)evidence.push({id:s.id,slug:r.slug,title:q.title,url:q.url,week:r.week,mentions:hit.length,trials:ok.length,kind:'api_individual_week'});
-   weekly.push({week:r.week,slug:r.slug,title:q.title,url:q.url,mentions:hit.length,trials:ok.length});
+   weekly.push({week:r.week,slug:r.slug,title:q.title,url:q.url,methodology:r.methodology,mentions:hit.length,trials:ok.length});
    for(const h of hit){
     // Only associate a phrase with the entity when aliases and light/time vocabulary occur in the same short passage.
     const passages=h.text.split(/[\n。!?]+/u).map(x=>x.trim()).filter(Boolean);
@@ -61,5 +63,5 @@ export function summary(archive){
   return {id:s.id,evidence,weekly,claims:claims.sort((a,b)=>b.week.localeCompare(a.week)).slice(0,6)};
  });
  const answers=records.flatMap(r=>r.responses.filter(x=>x.status==='ok').map(x=>({week:r.week,slug:r.slug,model:x.model,ids:[...new Set(x.names.map(matchSite).filter(Boolean))]})));
- return {source:'genrank_api_v2',latest,answers,historyWeeks:new Set(records.map(r=>r.week)).size,records:records.length,sites};
+ return {source:'genrank_api_v2',latest,answers,measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...records.map(r=>r.week)])].sort(),latestFetchedAt:records.filter(r=>r.week===latest).map(r=>r.fetchedAt).sort().at(-1),historyWeeks:new Set(records.map(r=>r.week)).size,records:records.length,sites};
 }
