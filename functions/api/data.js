@@ -14,9 +14,10 @@ export async function onRequestGet({request,env}){
  // Edge cache is a fallback; KV is recommended for a global, persistent archive.
  const cacheKey=new Request(new URL('/__lightmap_internal_edition_v3',request.url));
  try{
-  if(env.LIGHTMAP_DATA){const cached=await env.LIGHTMAP_DATA.get('latest-response-v3',{type:'json'});if(cached?.version===VERSION&&Date.now()-cached.checkedAt<TTL)return json({...cached,status:cached.status==='live'?'cached':cached.status})}
-  if(last?.version===VERSION&&Date.now()-last.checkedAt<TTL)return json({...last,status:last.status==='live'?'cached':last.status});
-  if(typeof caches!=='undefined'){const hit=await caches.default.match(cacheKey);if(hit){const data=await hit.json();if(data.version===VERSION&&Date.now()-data.checkedAt<TTL)return json({...data,status:data.status==='live'?'cached':data.status})}}
+  const current=c=>c?.version===VERSION&&Number(c.records)>=archive.records.length&&c.checkedAt>=(Date.parse(pinned.updatedAt)||0)&&Date.now()-c.checkedAt<TTL;
+  if(env.LIGHTMAP_DATA){const cached=await env.LIGHTMAP_DATA.get('latest-response-v3',{type:'json'});if(current(cached))return json({...cached,status:cached.status==='live'?'cached':cached.status})}
+  if(current(last))return json({...last,status:last.status==='live'?'cached':last.status});
+  if(typeof caches!=='undefined'){const hit=await caches.default.match(cacheKey);if(hit){const data=await hit.json();if(current(data))return json({...data,status:data.status==='live'?'cached':data.status})}}
  }catch{}
  if(!pending)pending=(async()=>{
   try{

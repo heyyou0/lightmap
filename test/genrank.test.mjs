@@ -18,3 +18,14 @@ test('stale runs are not presented as latest confirmed editions',async()=>{
 });
 
 test('measured empty responses are differentiated from missing measurements',()=>{const raw=mk(q.slug);raw.responses=raw.responses.map(x=>({...x,status:'empty',entities:[],response_text:''}));const out=summary(merge(initial,[normalizeRecord(raw,q,week)]));assert.equal(out.editions[0].questions[0].empty,3);assert.equal(out.editions[0].questions[0].ok,0);assert.equal(out.answers.length,0);assert.equal(out.sites[0].weekly[0].trials,0);assert.equal(out.editions[0].questions[1].collected,false)});
+
+test('old 404 is not a measured zero and is retried only after a cooldown',async()=>{
+ const old='2026-10-18',stored=merge(initial,QUESTIONS.map(q=>normalizeRecord(mk(q.slug),q,week)));const calls=[];
+ const fetcher=async url=>{calls.push(url);return url.includes('/runs?')?Response.json({runs:[{status:'completed',week_start:week},{status:'completed',week_start:old}]}):new Response(null,{status:404})};
+ const first=await sync(stored,'test-only',{limit:3,refreshLatest:false,fetcher});
+ assert.equal(first.received,0);assert.equal(first.archive.records.length,3);assert.equal(first.archive.unavailable.length,3);assert.equal(summary(first.archive).unavailable.length,3);
+ const second=await sync(first.archive,'test-only',{limit:3,refreshLatest:false,fetcher});assert.equal(calls.length,5);assert.equal(second.errors.length,0);
+ const expired={...first.archive,unavailable:first.archive.unavailable.map(x=>({...x,checkedAt:'2020-01-01T00:00:00Z'}))};
+ const recovered=await sync(expired,'test-only',{limit:3,refreshLatest:false,fetcher:async url=>{if(url.includes('/runs?'))return Response.json({runs:[{status:'completed',week_start:week},{status:'completed',week_start:old}]});return Response.json(mk(new URL(url).pathname.split('/')[4],old))}});
+ assert.equal(recovered.received,3);assert.equal(recovered.archive.records.length,6);assert.equal(recovered.archive.unavailable.length,0);
+});

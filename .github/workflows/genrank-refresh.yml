@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -29,6 +32,14 @@ jobs:
           GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
           LIGHTMAP_MAX_CALLS: ${{ inputs.max_questions || '24' }}
         run: npm run refresh
+      - name: Preserve collected API archive for recovery
+        uses: actions/upload-artifact@v7
+        with:
+          name: genrank-archive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: data/archive.json
+          retention-days: 7
+          if-no-files-found: error
+        continue-on-error: true
       - run: npm test
       - run: npm run build
       - name: Commit validated archive only
@@ -38,4 +49,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/archive.json
           git commit -m "data: refresh GenRank completed measurement weeks"
-          git push
+          # The main branch can advance while collection is running.
+          # Rebase instead of overwriting a newer code change.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; exit 1; }
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 3
+          done
+          exit 1

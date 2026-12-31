@@ -1,5 +1,7 @@
 import {QUESTIONS, CATALOG, matchSite} from './catalog.mjs';
 const BASE='https://www.genrank.com/api/v2';
+const RETRY_404_MS=7*24*60*60*1000;
+const recordKey=(slug,week)=>slug+':'+week;
 const WEEK=/^\d{4}-\d{2}-\d{2}$/;
 const safeText=x=>typeof x==='string'?x.slice(0,16000):'';
 const safeURL=x=>{try{const u=new URL(x);return u.protocol==='https:'||u.protocol==='http:'?u.href:null}catch{return null}};
@@ -29,16 +31,17 @@ export function normalizeRecord(raw,q,expected){
 
  return {slug:q.slug,week:expected,methodology:safeText(raw.methodology_version),fetchedAt:new Date().toISOString(),responses};
 }
-export const merge=(archive,records)=>{const m=new Map((archive?.records||[]).map(r=>[r.slug+':'+r.week,r]));for(const r of records)m.set(r.slug+':'+r.week,r);return {schema:1,source:'genrank_api_v2',updatedAt:new Date().toISOString(),measurementWeeks:archive?.measurementWeeks||[],records:[...m.values()].sort((a,b)=>a.week.localeCompare(b.week)||a.slug.localeCompare(b.slug))}};
+export const merge=(archive,records)=>{const m=new Map((archive?.records||[]).map(r=>[r.slug+':'+r.week,r]));for(const r of records)m.set(r.slug+':'+r.week,r);return {schema:1,source:'genrank_api_v2',updatedAt:new Date().toISOString(),measurementWeeks:archive?.measurementWeeks||[],unavailable:(archive?.unavailable||[]).filter(x=>!m.has(recordKey(x.slug,x.week))),records:[...m.values()].sort((a,b)=>a.week.localeCompare(b.week)||a.slug.localeCompare(b.slug))}};
 export async function readWeeks(key,fetcher=fetch){return completedWeeks(await request('/runs?language=ko&scope=national&weeks=26',key,fetcher))}
 export async function readRecord(q,week,key,fetcher=fetch){return normalizeRecord(await request('/questions/'+encodeURIComponent(q.slug)+'/results?language=ko&week='+week,key,fetcher),q,week)}
 export async function sync(archive,key,{limit=3,refreshLatest=true,latestOnly=false,fetcher=fetch}={}){
  const weeks=await readWeeks(key,fetcher);if(!weeks.length)throw Error('NO_COMPLETED_WEEKS');
  const present=new Set((archive.records||[]).map(r=>r.slug+':'+r.week));
- const tasks=(latestOnly?weeks.slice(0,1):weeks).flatMap(week=>QUESTIONS.map(q=>({week,q}))).filter(x=>!present.has(x.q.slug+':'+x.week)||refreshLatest&&x.week===weeks[0]);
+ const unavailable=new Map((archive.unavailable||[]).map(x=>[recordKey(x.slug,x.week),x]));
+ const tasks=(latestOnly?weeks.slice(0,1):weeks).flatMap(week=>QUESTIONS.map(q=>({week,q}))).filter(x=>!present.has(recordKey(x.q.slug,x.week))||refreshLatest&&x.week===weeks[0]).filter(x=>{const missed=unavailable.get(recordKey(x.q.slug,x.week));return x.week===weeks[0]||!missed||Date.now()-Date.parse(missed.checkedAt)>=RETRY_404_MS});
  const records=[],errors=[];
- for(const t of tasks.slice(0,limit)){try{records.push(await readRecord(t.q,t.week,key,fetcher))}catch(e){errors.push({slug:t.q.slug,week:t.week,code:e.message});if(/429/.test(e.message))break;}}
- const updated={...merge(archive,records),measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...weeks])].sort()};
+ for(const t of tasks.slice(0,limit)){const k=recordKey(t.q.slug,t.week);try{records.push(await readRecord(t.q,t.week,key,fetcher));unavailable.delete(k)}catch(e){errors.push({slug:t.q.slug,week:t.week,code:e.message});if(e.message==='UPSTREAM_404'&&t.week!==weeks[0])unavailable.set(k,{slug:t.q.slug,week:t.week,code:e.message,checkedAt:new Date().toISOString()});if(/UPSTREAM_(401|403|429)/.test(e.message))break;}}
+ const updated={...merge({...archive,unavailable:[...unavailable.values()]},records),measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...weeks])].sort()};
  return {archive:updated,weeks,errors,received:records.length,expected:weeks.length*QUESTIONS.length,covered:updated.records.filter(r=>weeks.includes(r.week)).length};
 }
 export function summary(archive){
@@ -62,5 +65,5 @@ export function summary(archive){
  });
  const answers=records.flatMap(r=>r.responses.filter(x=>x.status==='ok').map(x=>({week:r.week,slug:r.slug,model:x.model,names:x.names,ids:[...new Set(x.names.map(matchSite).filter(Boolean))]})));
  const editions=[...new Set(records.map(r=>r.week))].sort().reverse().map(week=>({week,questions:QUESTIONS.map(q=>{const r=records.find(r=>r.week===week&&r.slug===q.slug);return {slug:q.slug,collected:!!r,ok:r?.responses.filter(x=>x.status==='ok').length??null,empty:r?.responses.filter(x=>x.status==='empty').length??null,failed:r?.responses.filter(x=>x.status==='failed').length??null}})}));
- return {source:'genrank_api_v2',latest,answers,editions,measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...records.map(r=>r.week)])].sort(),latestFetchedAt:records.filter(r=>r.week===latest).map(r=>r.fetchedAt).sort().at(-1),historyWeeks:new Set(records.map(r=>r.week)).size,records:records.length,sites};
+ return {source:'genrank_api_v2',latest,answers,editions,unavailable:archive.unavailable||[],measurementWeeks:[...new Set([...(archive.measurementWeeks||[]),...records.map(r=>r.week)])].sort(),latestFetchedAt:records.filter(r=>r.week===latest).map(r=>r.fetchedAt).sort().at(-1),historyWeeks:new Set(records.map(r=>r.week)).size,records:records.length,sites};
 }

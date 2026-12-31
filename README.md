@@ -44,7 +44,7 @@ Cloudflare Pages Function은 서버에서 최신 완료 주의 개별 응답을 
 3. Build command: `npm run build`, output: `dist`, root: 비워둠. Node 24 권장. Pages Functions는 저장소 루트의 `functions` 디렉터리를 사용한다. 빌드할 때 실제 `data/archive.json`에서 `data/archive.generated.mjs`를 자동 생성해 Cloudflare의 구형 Wrangler 3 번들러와도 호환한다. 생성 파일은 커밋하지 않는다.
 4. 프로젝트 Settings → Variables and Secrets → Production Secret: `GENRANK_API_KEY`. 키는 사용자 본인이 입력하고 GitHub 코드나 채팅으로 공유하지 않는다. 환경 변수 `LIGHTMAP_URL`에 실제 Pages 도메인(마지막 슬래시 없이)을 선택 설정하면 canonical과 sitemap가 생성된다.
 5. (권장) Cloudflare KV namespace를 새로 만들고 같은 Pages 프로젝트에 binding name `LIGHTMAP_DATA`로 연결. 영구 응답 및 전역 최신 확인 캐시를 사용한다. KV를 설정하지 않아도 Pages edge cache와 GitHub 보존본을 사용할 수 있으나 에지 캐시에는 지역별 차이가 있을 수 있다.
-6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 첫 확인은 max_questions=3(최신 주), 이후 최대 78까지 선택해 과거 주를 수집한다. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다.
+6. GitHub repository Settings → Secrets and variables → Actions → New repository secret: `GENRANK_API_KEY`. Actions → Refresh measured GenRank data → Run workflow로 검증된 원본 수집 시작. 첫 확인은 max_questions=3(최신 주), 이후 최대 78까지 선택해 과거 주를 수집한다. 키 없이 실행하면 실패 메시지만 남기고 자료는 변경하지 않는다. 완료 주 목록에 있어도 질문별 API가 404를 반환하면 실제 응답 없음(미제공)으로 기록하고 7일 뒤 재확인하며, 언급률 0으로 집계하지 않는다. 수집 자료는 Actions artifact로 7일간 보관하고 main이 업데이트됐을 때 rebase 후 다시 push한다.
 7. 배포 후 `/api/data`에서 version, status(live/cached), source(genrank_api_v2), historyWeeks, records, latest를 확인한다. `/release.json`은 정적 빌드 시점의 자료를 나타낸다. 최초 검토 시 키 미설정 상태라면 재제출하지 않는다.
 
 ## 물리 계산·한계
