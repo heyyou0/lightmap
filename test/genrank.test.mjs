@@ -29,3 +29,8 @@ test('old 404 is not a measured zero and is retried only after a cooldown',async
  const recovered=await sync(expired,'test-only',{limit:3,refreshLatest:false,fetcher:async url=>{if(url.includes('/runs?'))return Response.json({runs:[{status:'completed',week_start:week},{status:'completed',week_start:old}]});return Response.json(mk(new URL(url).pathname.split('/')[4],old))}});
  assert.equal(recovered.received,3);assert.equal(recovered.archive.records.length,6);assert.equal(recovered.archive.unavailable.length,0);
 });
+
+test('entity slugs retained from authenticated result for verified deep links',()=>{
+ const q=QUESTIONS[0],w='2026-12-27',record=normalizeRecord({question:{slug:q.slug},week_start:w,responses:[{model_id:'m',week_start:w,status:'ok',response_text:'도담삼봉',entities:[{name:'도담삼봉',slug:'official-dodam',role:'answer'},{name:'경기전',slug:'https://evil.example',role:'answer'}],citations:[]}]},q,w);
+ assert.equal(record.responses[0].entityRefs.length,1);const info=summary({source:'genrank_api_v2',records:[record]});assert.equal(info.sites.find(x=>x.id==='dodam').evidence[0].entityUrl,'https://www.genrank.com/ko-kr/e/official-dodam');assert.equal(info.sites.find(x=>x.id==='gyeonggijeon').evidence[0].entityUrl,null);
+});

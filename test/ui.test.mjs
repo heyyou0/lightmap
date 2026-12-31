@@ -116,3 +116,20 @@ test('road mode margin, measured shadow comparison and newly linked city work in
  assert.match(e('results').innerHTML,/도담삼봉/);assert.match(e('shadowEvidence').innerHTML,/지형·건물 차폐 근사/);
  e('shadowToggle').checked=false;e('shadowToggle').handlers.change();assert.match(e('shadowEvidence').innerHTML,/차폐 반영 꺼짐/);
 });
+
+test('goal journey uses real measured candidates, supports goal selection and saves each shot mode',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),{element:e,clickData,submit,storage}=await setup({version:VERSION,status:'cached',...real});
+ e('date').value='2027-01-01';e('start').value='13:00';e('end').value='17:30';clickData({goal:'blue'});submit();
+ assert.match(e('journeyResult').innerHTML,/13:27–17:57/);assert.match(e('journeyResult').innerHTML,/4가지 빛/);assert.match(e('journeyEvidence').innerHTML,/161건|161<|\/161건/);assert.match(e('journeyFinding').innerHTML,/0\/11개 실제 AI 답변/);
+ e('applyJourney').onclick();assert.equal(e('start').value,'13:27');assert.equal(e('end').value,'17:57');
+ e('saveJourney').onclick();const shots=JSON.parse(storage.get('lightmap-shots-v1'));assert.equal(shots.length,4);assert.equal(new Set(shots.map(x=>x.mode)).size,4);
+ assert.match(e('journeyShareURL').value,/goals=front%2Cside%2Csilhouette%2Cblue/);
+ e('journeyOrigin').value='gwanghwamun';e('journeyOrigin').handlers.change();assert.match(e('journeyResult').innerHTML,/출발 및 도착/);
+ e('journeyVisit').value='60';e('journeyVisit').handlers.change();assert.match(e('journeyResult').innerHTML,/목표당 60분/);
+});
+test('new region and category static pages have unique canonical and localized actual content',async()=>{
+ const page=readFileSync('dist/regions/busan/index.html','utf8');assert.match(page,/<title>부산 촬영 여정/);assert.match(page,/rel="canonical" href="https:\/\/lightmap-6t4.pages.dev\/regions\/busan\//);assert.match(page,/부산 촬영 지점/);assert.match(page,/GenRank 관광 명소 분류/);
+ const {element:e}=await setup(reference,page);assert.equal(e('city').value,'부산');
+ const category=readFileSync('dist/categories/tourist-attractions/index.html','utf8');assert.match(category,/<title>관광 명소 촬영 일정 분석/);assert.match(category,/https:\/\/www.genrank.com\/ko-kr\/c\/places-travel-attractions/);
+ const sitemap=readFileSync('dist/sitemap.xml','utf8');assert.equal((sitemap.match(/<loc>/g)||[]).length,42);
+});

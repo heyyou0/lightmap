@@ -1,4 +1,4 @@
-import {QUESTIONS, CATALOG, matchSite} from './catalog.mjs';
+import {QUESTIONS, CATALOG, matchSite, GENRANK_ENTITY_SLUGS, genrankEntityURL, GENRANK_CATEGORY} from './catalog.mjs';
 const BASE='https://www.genrank.com/api/v2';
 const RETRY_404_MS=7*24*60*60*1000;
 const recordKey=(slug,week)=>slug+':'+week;
@@ -26,7 +26,8 @@ export function normalizeRecord(raw,q,expected){
   seen.add(r.model_id);
   if(r.status==='ok'&&(!Array.isArray(r.entities)||!safeText(r.response_text)))throw Error('INCOMPLETE_RESPONSE');
   const names=[...new Set((Array.isArray(r.entities)?r.entities:[]).filter(x=>x?.role===undefined||x.role==='answer').map(x=>safeText(x.name)).filter(Boolean))];
-  responses.push({model:r.model_id,status:r.status,measuredAt:safeText(r.measured_at),names, text:safeText(r.response_text),citations:(Array.isArray(r.citations)?r.citations:[]).map(x=>safeURL(x.url)).filter(Boolean).slice(0,25)});
+  const entityRefs=(Array.isArray(r.entities)?r.entities:[]).filter(x=>x?.role===undefined||x.role==='answer').filter(x=>genrankEntityURL(x.slug)&&safeText(x.name)).map(x=>({name:safeText(x.name),slug:x.slug}));
+  responses.push({model:r.model_id,status:r.status,entityRefs,measuredAt:safeText(r.measured_at),names, text:safeText(r.response_text),citations:(Array.isArray(r.citations)?r.citations:[]).map(x=>safeURL(x.url)).filter(Boolean).slice(0,25)});
  }
 
  return {slug:q.slug,week:expected,methodology:safeText(raw.methodology_version),fetchedAt:new Date().toISOString(),responses};
@@ -52,8 +53,9 @@ export function summary(archive){
   for(const r of records){
    const q=QUESTIONS.find(q=>q.slug===r.slug);if(!q)continue;
    const ok=r.responses.filter(x=>x.status==='ok'),hit=ok.filter(x=>x.names.some(n=>matchSite(n)===s.id));
-   if(hit.length&&r.week===latest)evidence.push({id:s.id,slug:r.slug,title:q.title,url:q.url,week:r.week,mentions:hit.length,trials:ok.length,kind:'api_individual_week'});
-   weekly.push({week:r.week,slug:r.slug,title:q.title,url:q.url,methodology:r.methodology,mentions:hit.length,trials:ok.length});
+   const urlSlug=hit.flatMap(x=>x.entityRefs||[]).find(x=>matchSite(x.name)===s.id)?.slug||GENRANK_ENTITY_SLUGS[s.id],entityUrl=hit.length?genrankEntityURL(urlSlug):null;
+   if(hit.length&&r.week===latest)evidence.push({entityUrl,categoryUrl:GENRANK_CATEGORY,id:s.id,slug:r.slug,title:q.title,url:q.url,week:r.week,mentions:hit.length,trials:ok.length,kind:'api_individual_week'});
+   weekly.push({entityUrl,categoryUrl:GENRANK_CATEGORY,week:r.week,slug:r.slug,title:q.title,url:q.url,methodology:r.methodology,mentions:hit.length,trials:ok.length});
    for(const h of hit){
     // Only associate a phrase with the entity when aliases and light/time vocabulary occur in the same short passage.
     const passages=h.text.split(/[\n。!?]+/u).map(x=>x.trim()).filter(Boolean);

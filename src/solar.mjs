@@ -82,7 +82,7 @@ export function itinerary(items,transfer=30,visit=15){
     const gap=s.path.length?travel(s.path.at(-1).id,chosen[i].id):0;
     if(!Number.isFinite(gap)||gap<0)continue;
     const start=Math.max(w.start,s.end+gap);
-    const end=start+visit;
+    const end=start+(chosen[i].visit??visit);
     if(end>w.end)continue;
     const entry={...s,end,mask:s.mask|(1<<i),score:s.score+w.best.score,path:[...s.path,{id:chosen[i].id,start,end,mode:chosen[i].mode}]};
     const key=entry.mask+':'+i;

@@ -1,4 +1,4 @@
-export const VERSION = '0.7.1';
+export const VERSION = '0.8.0';
 export const QUESTIONS = [
  {slug:'travel-attractions-best-general',title:'국내 관광 명소 추천해 줘'},
  {slug:'travel-attractions-best-general-3',title:'야경 예쁜 명소 어디야?'},
@@ -40,3 +40,10 @@ export const CATALOG = [
 export const normalizedName = s => typeof s==='string'?s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,''):'';
 const aliasMap=new Map(CATALOG.flatMap(s=>s.aliases.map(a=>[normalizedName(a),s.id])));
 export const matchSite = name=>aliasMap.get(normalizedName(name))||null;
+
+// Public pages verified by following links from the three source questions and
+// the tourist-attractions category on 2027-01-01. Never infer a slug from a name.
+export const GENRANK_CATEGORY='https://www.genrank.com/ko-kr/c/places-travel-attractions';
+export const GENRANK_ENTITY_SLUGS={gwanghwamun:'경복궁',nseoul:'n서울타워',banpo:'반포한강공원',ddp:'ddp',gwangan:'광안대교',wolji:'동궁과-월지',cheomseongdae:'첨성대',haedong:'해동-용궁사',seongsan:'성산일출봉',daereungwon:'대릉원',bulguksa:'불국사',gamcheon:'감천문화마을',lotte:'롯데월드타워',busantower:'용두산공원-부산타워',haeundae:'해운대',jeonju:'전주-한옥마을',hyeopjae:'제주-협재해수욕장',bukchon:'북촌-한옥마을',seokchon:'석촌호수',cheonggye:'청계천',hwaseong:'수원화성',anmok:'안목해변',suncheon:'순천만-습지',seoulforest:'서울숲',udo:'우도'};
+export const REGIONS=Object.entries({'서울':'seoul','부산':'busan','경주':'gyeongju','제주':'jeju','전주':'jeonju','수원':'suwon','단양':'danyang','강릉':'gangneung','순천':'suncheon','우도':'udo'}).map(([city,slug])=>({city,slug}));
+export function genrankEntityURL(slug){return typeof slug==='string'&&/^[\p{L}\p{N}_-]+$/u.test(slug)?'https://www.genrank.com/ko-kr/e/'+encodeURIComponent(slug):null;}
