@@ -174,3 +174,22 @@ test('genuine empty successful response removes stale recommendations and shows 
  assert.match(e('heroApiDetail').textContent,/정상 AI 답변이 없어/);assert.match(e('journeyResult').innerHTML,/현재 조건의 촬영 후보가 없습니다/);assert.doesNotMatch(e('results').innerHTML,/card-result/);
  assert.doesNotMatch(e('journeyResult').innerHTML,/saveJourney/);
 });
+
+test('fixed trip sample preserves two reservations, actual model evidence, minimal added time and share/save',async()=>{
+ const data=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),{element:e,clickData,storage}=await setup({version:VERSION,status:'live',...data});
+ clickData({preset:'trip'});
+ assert.equal(e('tripMode').checked,true);
+ assert.equal(e('tripPlace1').value,'gwanghwamun');assert.equal(e('tripPlace2').value,'ddp');
+ assert.match(e('journeyResult').innerHTML,/27분/);assert.match(e('journeyResult').innerHTML,/고정 일정 2\/2개 유지/);
+ assert.match(e('journeyResult').innerHTML,/모든 촬영 목표 달성 가능/);assert.match(e('journeyEvidence').innerHTML,/개별 답변 최선/);
+ assert.match(e('journeyResult').innerHTML,/야경 예쁜 명소/);assert.match(e('journeyResult').innerHTML,/3 → 2개 목표/);
+ e('saveTrip').onclick();const saved=JSON.parse(storage.get('lightmap-fixed-trip-v1'));assert.equal(saved.events.filter(x=>x.kind==='fixed').length,2);assert.equal(saved.count,4);
+ assert.match(e('tripShareURL').value,/trip=1/);assert.match(e('tripShareURL').value,/anchors=/);
+ e('applyTrip').onclick();assert.equal(e('start').value,'13:00');assert.equal(e('end').value,'17:57');assert.equal(e('tripAfter').value,'0');
+});
+test('fixed travel plan validates overlap and never leaks old route recommendations',async()=>{
+ const data=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),{element:e,clickData,submit}=await setup({version:VERSION,status:'live',...data});
+ clickData({preset:'trip'});
+ e('tripStart2').value='14:15';e('tripEnd2').value='14:45';submit();
+ assert.match(e('journeyResult').innerHTML,/고정 일정이 겹칩니다/);assert.doesNotMatch(e('journeyResult').innerHTML,/id="saveTrip"/);assert.equal(e('routeInsight').hidden,true);
+});
