@@ -22,3 +22,26 @@ test('actual data: four different photos in Seoul by shifting 270-minute trip',(
  const data=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),sp=JSON.parse(readFileSync('data/spatial.json','utf8')),goals=['front','side','silhouette','blue'],cities=CATALOG.filter(s=>s.city==='서울'),ids=new Set(data.answers.filter(x=>x.week==='2026-12-27').flatMap(x=>x.ids)),plans=cities.filter(s=>ids.has(s.id)).flatMap(s=>goals.map(g=>plan(s,'2027-01-01',g,0,1439,{profile:sp.profiles[s.id],useShadow:true})));
  const travel=(a,b)=>travelLeg(cities.find(s=>s.id===a),cities.find(s=>s.id===b),'car',10,sp).minutes,opt=optimizeGoalJourney(plans,goals,780,1050,travel,{});assert.equal(opt.current.count,3);assert.equal(opt.best.count,4);assert.equal(opt.best.start,807);assert.equal(opt.best.end,1077);for(const [i,x] of opt.best.path.entries()){assert.ok(plans.find(p=>p.id===x.id&&p.mode===x.mode).windows.some(w=>w.start<=x.start&&w.end>=x.end));if(i)assert.ok(x.start>=opt.best.path[i-1].end+(opt.best.path[i-1].id===x.id?0:travel(opt.best.path[i-1].id,x.id)));}
 });
+
+test('bounded and unrestricted alternatives differ, with no change at zero limit',async()=>{
+ const {journeyAlternatives}=await import('../src/journey.mjs');
+ const ps=[p('a','front',100,180),p('b','side',220,260)],g=['front','side'];
+ const r=journeyAlternatives(ps,g,100,200,()=>0,{visit:15,maxShift:30});
+ assert.equal(r.current.count,1);assert.equal(r.bounded.count,1);assert.equal(r.unlimited.count,2);assert.equal(r.unlimited.start,135);
+ const fixed=journeyAlternatives(ps,g,100,200,()=>0,{visit:15,maxShift:0});assert.deepEqual(fixed.bounded,fixed.current);
+ assert.equal(optimizeGoalJourney(ps,g,100,200,()=>0,{visit:15,maxShift:35}).best.count,2);
+});
+test('weather screening excludes missing or rainy hours and clips windows precisely',async()=>{
+ const {forecastWindows}=await import('../src/journey.mjs');
+ const plans=[p('a','front',30,180),p('b','side',0,180)];
+ const forecast={a:{time:['2027-01-01T00:00','2027-01-01T01:00','2027-01-01T02:00'],cloud_cover:[25,null,60],precipitation:[0,0,0.2]}};
+ const result=forecastWindows(plans,forecast,'2027-01-01');
+ assert.deepEqual(result,[p('a','front',30,60)]);
+});
+test('standardized benchmark respects candidate IDs, 30-minute bounds and excludes missing cities',async()=>{
+ const {benchmarkJourneys}=await import('../src/journey.mjs');const catalog=[{id:'a',city:'서울'},{id:'b',city:'대전'}];
+ const response={answers:[{week:'w',slug:'q',ids:['a']}]};
+ const b=benchmarkJourneys(response,catalog,(s,d,g)=>p(s.id,g,480,1100),()=>()=>0,'2027-01-01','w','q');
+ assert.equal(b.n,3);assert.equal(b.covered,1);assert.equal(b.cities,2);assert.ok(b.scenarios.every(x=>x.sites===1&&Math.abs(x.boundedShift)<=30&&x.unlimited>=x.bounded&&x.bounded>=x.current));
+ assert.equal(benchmarkJourneys(response,catalog,()=>{},()=>{},'2027-01-01','other','q').n,0);
+});

@@ -20,18 +20,43 @@ export function goalJourney(plans,goals,start,end,transfer,{visit=15,origin='',d
  }
  return {start,end,finish:best.finish,path:best.path,count:bestCount,missing:goals.filter((g,i)=>!(best.mask&(1<<i))),visit};
 }
-export function optimizeGoalJourney(plans,goals,start,end,transfer,options={}){
+// Enumerate in displacement order once: each improvement is the smallest
+// shift capable of attaining that goal count. This gives exact bounded and
+// unrestricted alternatives without scanning the day twice.
+export function journeyAlternatives(plans,goals,start,end,transfer,options={}){
  const current=goalJourney(plans,goals,start,end,transfer,options),duration=end-start,visit=options.visit??15;
- let best=current;const starts=[];for(let t=0;t+duration<=1439;t++)if(t!==start)starts.push(t);
+ const maxShift=Number.isFinite(options.maxShift)?Math.max(0,Math.min(1439,Math.floor(options.maxShift))):1439;
+ let best=current,bounded=current;const starts=[];
+ for(let t=0;t+duration<=1439;t++)if(t!==start)starts.push(t);
  starts.sort((a,b)=>Math.abs(a-start)-Math.abs(b-start)||a-b);
- // Higher bound uses independent goals; only search windows that could improve.
- // Scanning in increasing displacement guarantees the least shift among ties.
  for(const t of starts){if(best.count===goals.length)break;
   const possible=new Set(plans.filter(p=>goals.includes(p.mode)&&!options.access?.[p.id]?.excluded&&p.windows.some(w=>Math.min(w.end,t+duration,options.access?.[p.id]?.end??1439)-Math.max(w.start,t,options.access?.[p.id]?.start??0)>=visit)).map(p=>p.mode));
   if(possible.size<=best.count)continue;
-  const result=goalJourney(plans,goals,t,t+duration,transfer,options);if(result.count>best.count)best=result;
+  const result=goalJourney(plans,goals,t,t+duration,transfer,options);
+  if(result.count>best.count){best=result;if(Math.abs(t-start)<=maxShift)bounded=result;}
  }
- return {current,best,shift:best.start-start};
+ return {current,bounded,unlimited:best,maxShift};
+}
+export function optimizeGoalJourney(plans,goals,start,end,transfer,options={}){
+ const {current,bounded}=journeyAlternatives(plans,goals,start,end,transfer,options);
+ return {current,best:bounded,shift:bounded.start-start};
+}
+// Explicit same-candidate comparison across standardized scenarios. No
+// synthetic recommendation data: candidates must occur in actual API answers.
+export function benchmarkJourneys(data,catalog,makePlan,makeTransfer,date,week,slug='all'){
+ const goals=['front','side','silhouette','blue'],windows=[[540,810],[780,1050],[870,1140]],rows=(data.answers||[]).filter(a=>a.week===week&&(slug==='all'||a.slug===slug)),ids=new Set(rows.flatMap(a=>a.ids));
+ const cities=[...new Set(catalog.map(s=>s.city))],scenarios=[];
+ for(const city of cities){
+  const places=catalog.filter(s=>s.city===city&&ids.has(s.id));
+  if(!places.length)continue;
+  const plans=places.flatMap(s=>goals.map(g=>makePlan(s,date,g))),transfer=makeTransfer(places);
+  for(const [start,end] of windows){
+   const {current,bounded,unlimited}=journeyAlternatives(plans,goals,start,end,transfer,{visit:15,maxShift:30});
+   scenarios.push({city,sites:places.length,start,end,current:current.count,bounded:bounded.count,unlimited:unlimited.count,boundedShift:bounded.start-start,unlimitedShift:unlimited.start-start});
+  }
+ }
+ const n=scenarios.length,mean=k=>n?scenarios.reduce((sum,r)=>sum+r[k],0)/n:null,full=k=>scenarios.filter(r=>r[k]===4).length,improved=k=>scenarios.filter(r=>r[k]>r.current).length;
+ return {date,week,slug,scenarios,cities:cities.length,covered:new Set(scenarios.map(r=>r.city)).size,n,means:{current:mean('current'),bounded:mean('bounded'),unlimited:mean('unlimited')},full:{current:full('current'),bounded:full('bounded'),unlimited:full('unlimited')},improved:{bounded:improved('bounded'),unlimited:improved('unlimited')},maxShift:n?Math.max(...scenarios.map(r=>Math.abs(r.unlimitedShift))):null};
 }
 // One observation = a normal model-question-week response. Compare the exact
 // combination of selected goals across editions, keeping trip constraints fixed.
@@ -42,4 +67,24 @@ export function journeyAnswerEvidence(data,plans,goals,start,end,transfer,option
  const weeks=[...new Set([...(data.measurementWeeks||[]),...(data.editions||[]).map(e=>e.week)])].sort().reverse();
  const editions=weeks.map(week=>{const observations=result.filter(r=>r.week===week),ed=data.editions.find(e=>e.week===week),collected=(ed?.questions||[]).filter(q=>q.collected&&(slug==='all'||q.slug===slug)).length;return {week,collected,normal:rows.filter(a=>a.week===week).length,mapped:observations.length,full:observations.filter(a=>a.count===goals.length).length,none:observations.filter(a=>a.count===0).length,partial:observations.filter(a=>a.count>0&&a.count<goals.length).length};});
  return {rows:result,editions,mapped:result.length,full:result.filter(a=>a.count===goals.length).length,none:result.filter(a=>a.count===0).length};
+}
+
+// Hourly forecast screening: each entire shooting minute must belong to a
+// returned hour with finite values, no measurable precipitation and <=70%
+// cloud cover. Weather forecasts are coarse, not a prediction of photo quality.
+export function forecastWindows(plans,forecast,date,{cloudMax=70,rainMax=0.1}={}){
+ return plans.flatMap(p=>{
+  const h=forecast[p.id];if(!h||!Array.isArray(h.time))return [];
+  const ok=new Set();
+  for(let i=0;i<h.time.length;i++){
+   const t=h.time[i],c=h.cloud_cover?.[i],r=h.precipitation?.[i];
+   if(typeof t==='string'&&t.startsWith(date+'T')&&Number.isFinite(c)&&Number.isFinite(r)&&c<=cloudMax&&r<rainMax)ok.add(Number(t.slice(11,13)));
+  }
+  const windows=[];
+  for(const w of p.windows){let start=null;
+   for(let m=w.start;m<w.end;m++)if(ok.has(Math.floor(m/60))){if(start===null)start=m;}else if(start!==null){windows.push({start,end:m});start=null;}
+   if(start!==null)windows.push({start,end:w.end});
+  }
+  return [{...p,windows}];
+ });
 }

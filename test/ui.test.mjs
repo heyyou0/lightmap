@@ -9,7 +9,7 @@ const archive={schema:1,source:'genrank_api_v2',records:[]};
 const reference={version:VERSION,status:'not_configured',...summary(archive)};
 const ctx2d=new Proxy({}, {get:()=>()=>{},set:()=>true});
 class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-31T03:00:00Z']))}}
-async function setup(response=reference,page=html){
+async function setup(response=reference,page=html,search="",forecastMock=null){
  const registry=new Map(),listeners=new Map(),storage=new Map(),errors=[];
  class Element{
   constructor(id='',attrs=''){this.id=id;this.attrs=attrs;this.value=attrs.match(/value="([^"]*)"/)?.[1]||'';this.disabled=/\bdisabled\b/.test(attrs);this.checked=/\bchecked\b/.test(attrs);this.textContent='';this.className='';this.style={};this.handlers={};this.children=[];this._html='';}
@@ -19,7 +19,7 @@ async function setup(response=reference,page=html){
  }
  for(const m of page.split('<script>')[0].matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g))registry.set(m[1],new Element(m[1],m[0]));
  const document={getElementById:id=>registry.get(id)||null,addEventListener:(event,fn)=>listeners.set(event,fn),createElement:()=>new Element()};
- const state={document,Date:FixedDate,Intl,URL,URLSearchParams,Blob,Event,AbortSignal,console,devicePixelRatio:1,location:{protocol:'https:'},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},setTimeout,fetch:async u=>{if(String(u)==='/api/data')return Response.json(response);return new Response(null,{status:503})}};
+ const state={document,Date:FixedDate,Intl,URL,URLSearchParams,Blob,Event,AbortSignal,console,devicePixelRatio:1,location:{protocol:'https:',search,origin:'https://lightmap-6t4.pages.dev'},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},setTimeout,fetch:async u=>{if(String(u)==='/api/data')return Response.json(response);if(forecastMock&&String(u).startsWith('https://api.open-meteo.com/'))return Response.json(forecastMock(new URL(u)));return new Response(null,{status:503})}};
  const element=id=>{const e=registry.get(id);assert.ok(e,'Missing element: '+id);return e};
  const clickData=dataset=>listeners.get('click')({target:{closest:()=>({dataset})},preventDefault(){}}),submit=()=>element('searchForm').handlers.submit({preventDefault(){}});
  runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1],state,{timeout:5000});
@@ -132,4 +132,23 @@ test('new region and category static pages have unique canonical and localized a
  const {element:e}=await setup(reference,page);assert.equal(e('city').value,'부산');
  const category=readFileSync('dist/categories/tourist-attractions/index.html','utf8');assert.match(category,/<title>관광 명소 촬영 일정 분석/);assert.match(category,/https:\/\/www.genrank.com\/ko-kr\/c\/places-travel-attractions/);
  const sitemap=readFileSync('dist/sitemap.xml','utf8');assert.equal((sitemap.match(/<loc>/g)||[]).length,42);
+});
+
+test('shared conditions load on fresh navigation including shift constraint',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),search='?city='+encodeURIComponent('서울')+'&date=2027-01-01&start=13%3A00&end=17%3A30&goals=front%2Cside%2Csilhouette%2Cblue&week=2026-12-27&transport=car&margin=10&shift=30&visit=15';
+ const {element:e}=await setup({version:VERSION,status:'cached',...real},html,search);
+ assert.equal(e('start').value,'13:00');assert.equal(e('end').value,'17:30');assert.equal(e('journeyShift').value,'30');
+ assert.match(e('journeyResult').innerHTML,/13:27–17:57/);assert.match(e('journeyResult').innerHTML,/여행 시간표/);assert.match(e('journeyEvidence').innerHTML,/동일 후보 · 시간 최적화/);
+ e('journeyShift').value='0';e('journeyShift').handlers.change();assert.match(e('journeyResult').innerHTML,/허용 범위를 넘기면 4개/);
+ e('journeyShift').value='30';e('journeyShift').handlers.change();e('saveJourney').onclick();
+ assert.match(e('returnPlan').innerHTML,/예보 확인 · 대체 여정/);assert.match(e('journeyShareURL').value,/shift=30/);
+ assert.match(e('benchmarkResults').innerHTML,/30분 이내/);
+});
+
+test('saved journey rechecks forecast and computes weather-screened alternative without changing storage',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),search='?city='+encodeURIComponent('서울')+'&date=2027-01-01&start=13%3A00&end=17%3A30&goals=front%2Cside%2Csilhouette%2Cblue&week=2026-12-27&shift=30';
+ const forecast=u=>u.searchParams.get('latitude').split(',').map(()=>({hourly:{time:Array.from({length:24},(_,h)=>'2027-01-01T'+String(h).padStart(2,'0')+':00'),cloud_cover:Array(24).fill(20),precipitation:Array(24).fill(0)}}));
+ const {element:e,storage}=await setup({version:VERSION,status:'cached',...real},html,search,forecast);
+ e('saveJourney').onclick();const old=storage.get('lightmap-saved-journey-v1');await e('weatherSaved').onclick();
+ assert.match(e('savedWeather').innerHTML,/기존 여정 4\/4개/);assert.match(e('savedWeather').innerHTML,/대체 여정 · 4\/4 목표/);assert.equal(storage.get('lightmap-saved-journey-v1'),old);
 });
