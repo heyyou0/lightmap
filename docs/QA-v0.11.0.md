@@ -36,9 +36,12 @@
 
 ## 검증
 
-- `npm test`: 기존 68개 및 신규 고정 일정/최적해/적용·저장·공유·오류 테스트 8개. 30개 무작위 작은 문제에서 허용된 시작/종료 쌍을 전수 탐색한 기준값과 새 DP의 목표 수 및 최소 추가 시간을 비교한다. 고정 예약 전후 서로 다른 목표를 전달해야 하는 반례, 예약 겹침 및 도착 불가, 실제 보존 응답의 27분 최솟값, 26분에서 실패, 실제 질문 제거 시 효과, 이전 추천 제거를 검증한다.
-- Chromium: 390px, 320px, 1440px. 실제 측정 10주·216 정상 답변의 공개 v0.10.0 API 응답을 수집해 v0.11.0 개발 서버 브라우저에 재생했다(버전 필드만 테스트 하니스에서 교체). 운영 API/KV에 가상 데이터를 쓰지 않았으며 **새 버전의 공개 배포 증거는 아직 아니다**.
-- 정상 사례 4개 목표, 고정 블록 2개, 공유 링크로 조건 복원, 적용 후 시작 유지 및 종료 17:57, 겹치는 예약 시 추천 중단, 6개 이벤트 .ics 파일 내용, 모바일 가로 넘침, 페이지 JS 오류 없음. 재현 스크립트 `scripts/verify-trip.py`.
+- `npm test`: **76개 통과, 실패 0개** (Node.js 24). 기존 68개 및 신규 고정 일정/최적해/적용·저장·공유·오류 테스트 8개. 30개 무작위 작은 문제에서 허용된 시작/종료 쌍을 전수 탐색한 기준값과 새 DP의 목표 수 및 최소 추가 시간을 비교한다. 고정 예약 전후 서로 다른 목표를 전달해야 하는 반례, 예약 겹침 및 도착 불가, 실제 보존 응답의 27분 최솟값, 26분에서 실패, 실제 질문 제거 시 효과, 이전 추천 제거를 검증한다.
+- Chromium: **공개 운영 사이트 v0.11.0에서 390px, 320px, 1440px 실제 확인**. 2027-01-01 KST, [공개 사이트](https://lightmap-6t4.pages.dev/)에서 응답을 그대로 사용한 브라우저 검증이다. 이전 개발 서버의 응답 재생 검증과 별개로 이번 공개 검증에는 API 응답 재생을 사용하지 않았다.
+- [운영 API](https://lightmap-6t4.pages.dev/api/data): `version: 0.11.0`, `status: cached`, `source: genrank_api_v2`, `storageStatus: ready`, `storageWarning: false`, `received: 3`, `errors: []`, `latestComplete: true`. 확인 시각 2027-01-01 20:31:55 KST, 측정 주 2026-12-27. 실제 수집·보존된 10주, 30개 질문-측정주 조합, 정상 AI 답변 216건. 과거에 수집하지 못한 주/질문은 미수집으로 구분한다. 이 응답은 실제 GenRank에서 수집한 결과의 캐시이며 모든 접속에서 새 요청을 발생시킨다는 의미는 아니다.
+- 정상 사례: 4개 목표, 고정 블록 2개, 공유 링크로 조건 복원, 적용 후 시작 유지 및 종료 17:57, 겹치는 예약 시 추천 중단, 6개 이벤트 .ics 파일 내용, 모바일 가로 넘침 없음, 페이지 JS 오류 없음. 재현 스크립트 `scripts/verify-trip.py`.
+- 공개 사이트의 독립 Chromium 컨텍스트에서만 응답을 가로채 장애를 주입했다. HTTP 503에서 오류 안내 및 실제 보존 자료로 계산, 재시도 후 실제 운영 응답 복구; 응답 지연 안내 및 후속 복구; 빈 응답에서 이전 추천과 저장 기능 제거 및 비교 중단; 비정상 형식에서 응답 거부 및 실제 보존 자료 사용을 확인했다. 운영 서버/KV에는 장애나 가상 자료를 주입하지 않았다. 이 검사는 프런트엔드의 응답 처리 검증이다.
+- 위 운영 검증의 배포 소스: [7b286ab](https://github.com/heyyou0/lightmap/commit/7b286ab5c3306125d749ead421ddd361c76feace).
 
 | 화면 | 증거 |
 |---|---|
@@ -47,6 +50,9 @@
 | 예약 편집 | [320px](evidence/v011-mobile-editor.jpg) |
 | 이동/촬영/고정 일정 | [390px 시간표](evidence/v011-mobile-agenda.jpg) |
 | 실제 답변 비교 및 과거 주 | [1440px](evidence/v011-desktop-evidence.jpg) |
+| HTTP 503 안내 및 재시도 | [390px](evidence/v011-error-503.jpg) |
+| 느린 응답 안내 | [390px](evidence/v011-error-slow.jpg) |
+| 빈 응답에서 추천 중단 | [390px](evidence/v011-error-empty.jpg) |
 
 실행:
 ```bash
@@ -55,7 +61,9 @@ npm run build
 npm start
 # 별도 터미널: Python Playwright 및 Chromium 설치 후
 LIGHTMAP_QA_BROWSER=/path/to/chromium python scripts/verify-trip.py
+# 공개 운영 사이트 직접 검증 (응답 재생 없음)
+LIGHTMAP_QA_URL=https://lightmap-6t4.pages.dev/ LIGHTMAP_QA_BROWSER=/path/to/chromium python scripts/verify-trip.py
 # 공개 API 저장본을 개발 서버에 재생하려면 LIGHTMAP_QA_CAPTURE=/path/to/response.json 지정
 ```
 
-실시간 교통, 지도 타일의 모든 네트워크, 현장 출입·촬영 성공, 도시 간·여러 날 이동, 임의 좌표는 이 검증의 범위가 아니다.
+실제 휴대폰이 아닌 Chromium 모바일 뷰포트에서 검사했다. 실시간 교통, 지도 타일의 모든 네트워크, 현장 출입·촬영 성공, 도시 간·여러 날 이동, 임의 좌표는 이 검증의 범위가 아니다.
