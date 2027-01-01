@@ -2,7 +2,23 @@
 
 **한정된 여행 시간에 AI가 추천한 관광지에서 서로 다른 빛의 사진 목표를 최대한 달성하는 촬영 여정 설계 서비스.** RankRipple과 별개의 새 프로젝트다.
 
-## 현재 개발 범위 / v0.9.0
+## 심사용 1분 재현 · v0.10.0
+
+1. [공개 사이트](https://lightmap-6t4.pages.dev/) — 첫 화면의 **서울 4가지 빛 체험** 또는 **내일 노을 계획**을 선택하면 별도 설정 없이 바로 계산합니다.
+2. [실제 측정 주를 고정한 발견 사례](https://lightmap-6t4.pages.dev/?city=%EC%84%9C%EC%9A%B8&date=2027-01-01&start=13%3A00&end=17%3A30&goals=front%2Cside%2Csilhouette%2Cblue&question=all&week=2026-12-27&transport=car&shift=30&margin=10&shadow=1&visit=15#journeySection) — 2026-12-27 측정 답변, 2027-01-01 서울 여행의 13:00–17:30, 자동차·여유 10분·촬영 15분·확인 차폐 반영. 좌표가 연결된 실제 답변 11건 중 현 시간으로 4가지 목표가 가능한 답변은 0건입니다.
+3. 개별 답변 최선 **2/4**, 후보 결합 **3/4**, 같은 후보에서 시작 시각을 27분 늦추면 **4/4**. 체류는 270분 그대로입니다. 동대문디자인플라자 푸른빛 야경은 17:42–17:57 촬영 조건이라 원래 종료 17:30까지 담을 수 없습니다. 계산된 예상 일정이며, 실제 방문 성공률은 아닙니다.
+4. 결과 바로 아래 **답변·시간 근거 보기**, 길찾기, 일정 저장 및 캘린더 다운로드로 이어집니다. 데이터 메뉴에서는 실제 AI 모델·질문·주차·개별 촬영 시각 및 후보 결합 효과와 시간 변경 효과를 분리해 검증합니다.
+5. [실제 서버 API 응답](https://lightmap-6t4.pages.dev/api/data) · [배포 버전](https://lightmap-6t4.pages.dev/release.json) · [지역별 서울](https://lightmap-6t4.pages.dev/regions/seoul/) · [장소별 DDP](https://lightmap-6t4.pages.dev/places/ddp/) · [질문별 야경](https://lightmap-6t4.pages.dev/questions/travel-attractions-best-general-3/) · [카테고리별 명소](https://lightmap-6t4.pages.dev/categories/tourist-attractions/).
+
+### 실제 Chromium 모바일·데이터 발견·오류 검증
+
+<img src="docs/evidence/mobile-home.jpg" width="280" alt="390px 모바일 홈에서 실시간 연결 확인 및 즉시 시작"> <img src="docs/evidence/mobile-journey.jpg" width="280" alt="390px 모바일 여정의 3/4에서 4/4로 달라지는 발견">
+
+[개별 모델 실제 답변부터 2/4 → 3/4 → 4/4 일정 비교 화면](docs/evidence/desktop-discovery.jpg) · [503 오류 및 재시도](docs/evidence/error-503.jpg) · [느린 응답](docs/evidence/error-slow.jpg) · [빈 응답](docs/evidence/error-empty.jpg)
+
+[검증 절차와 증거의 한계](docs/QA-v0.10.0.md). 오류는 테스트 브라우저에서만 의도적으로 발생시킨 것입니다. 정상 사례의 원본은 실제 수집된 GenRank API 응답입니다. 가상 응답을 운영 데이터에 쓰지 않습니다.
+
+## 현재 개발 범위 / v0.10.0
 - 서울·부산·경주·제주·전주·수원·단양·강릉·순천·우도 27개 촬영 사례 (기존 18개 + 검증한 공개 사진 9개). Wikimedia Commons 공개 사진의 카메라 좌표와 피사체 중심 좌표 또는 공개 사진 방위값을 사용한다. 방향만 확인된 사례에 가상 피사체 좌표를 부여하지 않는다. 사진은 960px 썸네일로 저장하며, 원본·작가·라이선스 링크는 개별 가이드에 제공한다.
 - 순광, 측광, 노을·역광, 블루아워 유형과 가능한 날짜·시간에 맞는 장소 역탐색. 진북 기준 각도, 일별 태양 고도 그래프와 스크러버, Leaflet/OpenStreetMap 실제 지도, 후보별 색상 핀, 촬영 방향과 태양 위치 표시, Google 스트리트뷰와 카카오 로드뷰 좌표 연결, 카카오맵 목적지 길찾기, 시간별 Open-Meteo 예보 조회.
 - **시간 재설계:** 선택한 여행 시간의 길이를 고정하고 가능한 시작 시각 전체(1분 단위)를 탐색한다. 검토된 촬영 지점 수를 최대화하고 동률이면 실제 AI 응답의 포함 건수, 시간 이동량 최소화 순으로 결정한다. 선택한 시간과 대안의 후보 수·추가/제외 장소 및 질문별 실제 AI 답변 수를 보여 준다. 각 지점 최소 5개 연속 1분 관측을 기준으로 삼으며 동시에 모두 방문 가능하다는 뜻은 아니다.

@@ -45,3 +45,20 @@ test('standardized benchmark respects candidate IDs, 30-minute bounds and exclud
  assert.equal(b.n,3);assert.equal(b.covered,1);assert.equal(b.cities,2);assert.ok(b.scenarios.every(x=>x.sites===1&&Math.abs(x.boundedShift)<=30&&x.unlimited>=x.bounded&&x.bounded>=x.current));
  assert.equal(benchmarkJourneys(response,catalog,()=>{},()=>{},'2027-01-01','other','q').n,0);
 });
+
+test('individual answer vs union vs time shift has a reproducible observed bottleneck and actual paths',async()=>{
+ const {explainJourneyCase,journeyAlternatives}=await import('../src/journey.mjs');
+ const data=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),sp=JSON.parse(readFileSync('data/spatial.json','utf8')),goals=['front','side','silhouette','blue'],sites=CATALOG.filter(s=>s.city==='서울'),week='2026-12-27';
+ const ids=new Set(data.answers.filter(a=>a.week===week).flatMap(a=>a.ids)),plans=sites.filter(s=>ids.has(s.id)).flatMap(s=>goals.map(g=>plan(s,'2027-01-01',g,0,1439,{profile:sp.profiles[s.id],useShadow:true}))),travel=(a,b)=>travelLeg(sites.find(s=>s.id===a),sites.find(s=>s.id===b),'car',10,sp).minutes,options={visit:15,maxShift:30};
+ const r=journeyAlternatives(plans,goals,780,1050,travel,options),rows=journeyAnswerEvidence(data,plans,goals,780,1050,travel,options).rows.filter(a=>a.week===week);
+ const c=explainJourneyCase(plans,goals,r.current,r.bounded,travel,options,rows);
+ assert.equal(c.checkedAnswers,11);assert.equal(c.solo.count,2);assert.equal(c.fixed.count,3);assert.equal(c.recommended.count,4);assert.equal(c.unionGain,1);assert.equal(c.timeGain,1);assert.equal(c.shift,27);
+ const blue=c.failures.find(f=>f.goal==='blue');assert.equal(blue.kind,'after-end');assert.ok(blue.earliestFinish>1050);assert.equal(blue.shot.mode,'blue');assert.ok(c.solo.path.every(x=>c.answer.matched.includes(x.id)));
+ assert.equal(explainJourneyCase(plans,goals,r.current,r.bounded,travel,options,[]).solo,null);
+});
+test('diagnostic distinguishes a joint scheduling tradeoff from individually impossible goal',async()=>{
+ const {explainJourneyCase}=await import('../src/journey.mjs');
+ const ps=[p('a','front',100,115),p('a','side',100,115)],goals=['front','side'],options={visit:15},r=goalJourney(ps,goals,100,115,()=>0,options);
+ const c=explainJourneyCase(ps,goals,r,r,()=>0,options,[]);
+ assert.equal(c.failures[0].kind,'joint');assert.equal(c.failures[0].individual.start,100);
+});

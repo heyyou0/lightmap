@@ -19,7 +19,7 @@ async function setup(response=reference,page=html,search="",forecastMock=null){
  }
  for(const m of page.split('<script>')[0].matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g))registry.set(m[1],new Element(m[1],m[0]));
  const document={getElementById:id=>registry.get(id)||null,addEventListener:(event,fn)=>listeners.set(event,fn),createElement:()=>new Element()};
- const state={document,Date:FixedDate,Intl,URL,URLSearchParams,Blob,Event,AbortSignal,console,devicePixelRatio:1,location:{protocol:'https:',search,origin:'https://lightmap-6t4.pages.dev'},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},setTimeout,fetch:async u=>{if(String(u)==='/api/data')return Response.json(response);if(forecastMock&&String(u).startsWith('https://api.open-meteo.com/'))return Response.json(forecastMock(new URL(u)));return new Response(null,{status:503})}};
+ const state={document,Date:FixedDate,Intl,URL,URLSearchParams,Blob,Event,AbortSignal,console,devicePixelRatio:1,location:{protocol:'https:',search,origin:'https://lightmap-6t4.pages.dev'},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},setTimeout,clearTimeout,fetch:async u=>{if(String(u)==='/api/data')return typeof response==='function'?await response(u):Response.json(response);if(forecastMock&&String(u).startsWith('https://api.open-meteo.com/'))return Response.json(forecastMock(new URL(u)));return new Response(null,{status:503})}};
  const element=id=>{const e=registry.get(id);assert.ok(e,'Missing element: '+id);return e};
  const clickData=dataset=>listeners.get('click')({target:{closest:()=>({dataset})},preventDefault(){}}),submit=()=>element('searchForm').handlers.submit({preventDefault(){}});
  runInNewContext(page.match(/<script>([\s\S]*)<\/script>/)[1],state,{timeout:5000});
@@ -151,4 +151,26 @@ test('saved journey rechecks forecast and computes weather-screened alternative 
  const {element:e,storage}=await setup({version:VERSION,status:'cached',...real},html,search,forecast);
  e('saveJourney').onclick();const old=storage.get('lightmap-saved-journey-v1');await e('weatherSaved').onclick();
  assert.match(e('savedWeather').innerHTML,/기존 여정 4\/4개/);assert.match(e('savedWeather').innerHTML,/대체 여정 · 4\/4 목표/);assert.equal(storage.get('lightmap-saved-journey-v1'),old);
+});
+
+test('actual case provides a concrete named answer, path and early missing-goal reason next to result',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),search='?city='+encodeURIComponent('서울')+'&date=2027-01-01&start=13%3A00&end=17%3A30&goals=front%2Cside%2Csilhouette%2Cblue&week=2026-12-27&shift=30';
+ const {element:e}=await setup({version:VERSION,status:'cached',...real},html,search);
+ assert.match(e('journeyFinding').innerHTML,/현재 종료 17:30까지 단독 촬영도 불가/);
+ assert.match(e('journeyFinding').innerHTML,/변경 후 동대문디자인플라자 17:42–17:57/);
+ assert.match(e('journeyEvidence').innerHTML,/실제 답변 한 건에서 시작한 비교/);
+ assert.match(e('journeyEvidence').innerHTML,/출처: GenRank.com 질문/);assert.match(e('journeyEvidence').innerHTML,/후보 결합 효과 \+1개 · 시간 조정 효과 \+1개/);
+ assert.match(e('planSummary').textContent,/서울 · 2027-01-01 · 13:00–17:30 · 4가지 빛/);
+});
+test('HTTP failure and malformed data preserve measured archive, provide retry, then recover with valid response',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8')));let attempts=0;
+ const {element:e}=await setup(()=>++attempts===1?new Response(null,{status:503}):attempts===2?Response.json({version:VERSION,source:'genrank_api_v2',sites:[]}):Response.json({version:VERSION,status:'cached',...real}));
+ assert.match(e('heroApiState').textContent,/서버 응답을 확인하지 못했습니다/);assert.match(e('heroApiDetail').textContent,/마지막 확인 자료로 계산/);assert.match(e('journeyResult').innerHTML,/촬영 순서/);assert.equal(e('retryApi').hidden,false);
+ await e('retryApi').onclick();assert.match(e('heroApiState').textContent,/서버 응답을 확인하지 못했습니다/);
+ await e('retryApi').onclick();assert.match(e('heroApiState').textContent,/완료 주 보존 응답/);assert.equal(e('retryApi').hidden,true);
+});
+test('genuine empty successful response removes stale recommendations and shows a clear empty state',async()=>{
+ const {element:e}=await setup({version:VERSION,status:'live',...summary(archive)});
+ assert.match(e('heroApiDetail').textContent,/정상 AI 답변이 없어/);assert.match(e('journeyResult').innerHTML,/현재 조건의 촬영 후보가 없습니다/);assert.doesNotMatch(e('results').innerHTML,/card-result/);
+ assert.doesNotMatch(e('journeyResult').innerHTML,/saveJourney/);
 });

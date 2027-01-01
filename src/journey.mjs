@@ -88,3 +88,24 @@ export function forecastWindows(plans,forecast,date,{cloudMax=70,rainMax=0.1}={}
   return [{...p,windows}];
  });
 }
+
+// Diagnose a concrete observed comparison, rather than inferring a reason
+// from an aggregate. Only accepted API candidates are passed in for this week.
+// A missing goal alone is tested independently to distinguish a hard time
+// constraint from a joint scheduling trade-off (ties may allow another order).
+export function explainJourneyCase(observedPlans,goals,current,recommended,transfer,options,answerRows){
+ const rows=answerRows.filter(a=>Array.isArray(a.matched)&&a.matched.length).sort((a,b)=>b.count-a.count||String(a.model).localeCompare(String(b.model))||String(a.slug).localeCompare(String(b.slug)));
+ const answer=rows[0]||null;
+ const solo=answer?goalJourney(observedPlans.filter(p=>answer.matched.includes(p.id)),goals,current.start,current.end,transfer,options):null;
+ const recovered=current.missing.filter(g=>!recommended.missing.includes(g));
+ const failures=current.missing.map(goal=>{
+  const allowed=observedPlans.filter(p=>p.mode===goal&&!options.access?.[p.id]?.excluded);
+  const individual=goalJourney(allowed,[goal],current.start,current.end,transfer,options);
+  const shot=recommended.path.find(p=>p.mode===goal)||null;
+  if(individual.count)return {goal,kind:'joint',shot,individual:individual.path[0]};
+  const later=goalJourney(allowed,[goal],current.start,1439,transfer,options);
+  return {goal,kind:later.count&&later.finish>current.end?'after-end':'unavailable',shot,earliest:later.count?later.path[0]:null,earliestFinish:later.count?later.finish:null};
+ });
+ return {answer,solo,fixed:current,recommended,recovered,failures,checkedAnswers:rows.length,
+  unionGain:solo?current.count-solo.count:null,timeGain:recommended.count-current.count,shift:recommended.start-current.start};
+}
