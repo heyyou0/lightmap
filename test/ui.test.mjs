@@ -131,7 +131,7 @@ test('new region and category static pages have unique canonical and localized a
  const page=readFileSync('dist/regions/busan/index.html','utf8');assert.match(page,/<title>부산 촬영 여정/);assert.match(page,/rel="canonical" href="https:\/\/lightmap-6t4.pages.dev\/regions\/busan\//);assert.match(page,/부산 촬영 지점/);assert.match(page,/GenRank 관광 명소 분류/);
  const {element:e}=await setup(reference,page);assert.equal(e('city').value,'부산');
  const category=readFileSync('dist/categories/tourist-attractions/index.html','utf8');assert.match(category,/<title>관광 명소 촬영 일정 분석/);assert.match(category,/https:\/\/www.genrank.com\/ko-kr\/c\/places-travel-attractions/);
- const sitemap=readFileSync('dist/sitemap.xml','utf8');assert.equal((sitemap.match(/<loc>/g)||[]).length,42);
+ const sitemap=readFileSync('dist/sitemap.xml','utf8');assert.equal((sitemap.match(/<loc>/g)||[]).length,45);
 });
 
 test('shared conditions load on fresh navigation including shift constraint',async()=>{
@@ -192,4 +192,39 @@ test('fixed travel plan validates overlap and never leaks old route recommendati
  clickData({preset:'trip'});
  e('tripStart2').value='14:15';e('tripEnd2').value='14:45';submit();
  assert.match(e('journeyResult').innerHTML,/고정 일정이 겹칩니다/);assert.doesNotMatch(e('journeyResult').innerHTML,/id="saveTrip"/);assert.equal(e('routeInsight').hidden,true);
+});
+
+test('quick start sets actual input conditions and invalid timing keeps the last result',async()=>{
+ const real=summary(JSON.parse(readFileSync('data/archive.json','utf8'))),{element:e}=await setup({version:VERSION,status:'cached',...real});
+ e('quickCity').value='서울';e('quickDate').value='2027-01-01';e('quickFrom').value='13:00';e('quickTo').value='17:30';
+ e('quickStartForm').handlers.submit({preventDefault(){}});
+ assert.equal(e('city').value,'서울');assert.equal(e('start').value,'13:00');assert.equal(e('end').value,'17:30');assert.equal(e('tripMode').checked,false);
+ assert.match(e('planSummary').textContent,/4가지 빛/);assert.match(e('journeyResult').innerHTML,/13:27–17:57/);
+ assert.match(e('journeySourceBar').innerHTML,/국내 관광 명소 추천해 줘/);assert.match(e('journeySourceBar').innerHTML,/2026-12-27/);
+ const before=e('journeyResult').innerHTML;
+ e('quickTo').value='12:00';e('quickStartForm').handlers.submit({preventDefault(){}});
+ assert.match(e('quickError').textContent,/확인/);assert.equal(e('journeyResult').innerHTML,before);
+});
+
+test('static directory, evidence case and all 45 independent page metadata are crawlable',()=>{
+ const pages=JSON.parse(readFileSync('dist/pages.json','utf8'));
+ assert.equal(pages.length,45);
+ const directory=readFileSync('dist/explore/index.html','utf8');
+ for(const s of CATALOG)assert.ok(directory.includes('/places/'+s.id+'/'));
+ for(const q of QUESTIONS)assert.ok(directory.includes('/questions/'+q.slug+'/'));
+ const fixed=readFileSync('dist/examples/fixed-trip/index.html','utf8');
+ for(const s of ['2/4','3/4','4/4','+27분','고정 일정 2/2개 유지','2026-12-27'])assert.ok(fixed.includes(s),s);
+ assert.doesNotMatch(fixed,/<script>/);
+ assert.match(fixed,/https:\/\/www.genrank.com\/ko-kr\/q\//);
+ const htmlTitles=new Set(),htmlDescriptions=new Set();
+ for(const record of pages){
+  const path=record.path;
+  const page=readFileSync('dist'+path+'index.html','utf8');
+  const title=page.match(/<title>(.*?)<\/title>/)[1];
+  const description=page.match(/name="description" content="([^"]+)"/)[1];
+  const image=page.match(/property="og:image" content="https:\/\/[^/]+(\/assets\/[^"]+)"/)[1];
+  htmlTitles.add(title);htmlDescriptions.add(description);assert.ok(readFileSync('dist'+image).length>1000);
+  assert.match(page,/rel="canonical"/);
+ }
+ assert.equal(htmlTitles.size,pages.length);assert.equal(htmlDescriptions.size,pages.length);
 });

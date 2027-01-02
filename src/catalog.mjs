@@ -1,4 +1,4 @@
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 export const QUESTIONS = [
  {slug:'travel-attractions-best-general',title:'국내 관광 명소 추천해 줘'},
  {slug:'travel-attractions-best-general-3',title:'야경 예쁜 명소 어디야?'},
